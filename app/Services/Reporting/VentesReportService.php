@@ -67,12 +67,13 @@ class VentesReportService
         $colonneTri = $tri === 'quantite' ? 'quantite_vendue' : 'ca';
         $sens = $ordre === 'asc' ? 'asc' : 'desc';
 
-        return $this->lignesVenduesQuery($periode, $siteIds, $pdvId)
-            ->join('produits as pr', 'pr.id', '=', 'l.produit_id')
-            ->groupBy('l.produit_id', 'pr.libelle')
+        // Un menu compte pour une vente, suppléments compris ; ses plats ne
+        // ressortent pas à 0 F à côté de lui.
+        return $this->avecLigneMenu($this->lignesVenduesQuery($periode, $siteIds, $pdvId))
+            ->groupByRaw("{$this->produitVendu}, pr.libelle")
             ->selectRaw(
-                'l.produit_id, pr.libelle as produit, '.
-                'SUM(l.quantite) as quantite_vendue, '.
+                "{$this->produitVendu} as produit_id, pr.libelle as produit, ".
+                "{$this->quantiteVendue} as quantite_vendue, ".
                 'SUM(l.quantite * l.prix_unitaire) as ca'
             )
             ->orderByRaw("{$colonneTri} {$sens}")

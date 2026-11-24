@@ -1,7 +1,10 @@
 @php
     use App\Helpers\Devise;
     $devise = $parametre?->devise;
-    $lignesActives = $commande->lignes->filter(fn ($ligne) => $ligne->estActive());
+    $actives = $commande->lignes->filter(fn ($ligne) => $ligne->estActive());
+    // Les plats d'un menu s'impriment sous leur menu, pas comme des ventes à part.
+    $lignesActives = $actives->whereNull('ligne_menu_id')->values();
+    $platsDuMenu = $actives->whereNotNull('ligne_menu_id')->groupBy('ligne_menu_id');
     $sousTotal = $commande->montantLignesActives();
     $base = $sousTotal;
     $paiementsParMode = $commande->paiements->groupBy(fn ($p) => $p->modePaiement?->libelle ?? 'Paiement');
@@ -41,6 +44,20 @@
                     <td class="num">{{ Devise::formater((float) $ligne->prix_unitaire, $devise) }}</td>
                     <td class="num">{{ Devise::formater((float) $ligne->quantite * (float) $ligne->prix_unitaire, $devise) }}</td>
                 </tr>
+                {{-- Plats du menu : en retrait, chiffrés seulement s'ils portent un supplément. --}}
+                @foreach ($platsDuMenu->get($ligne->id, collect()) as $plat)
+                    <tr class="plat-menu">
+                        <td>&nbsp;&nbsp;· {{ $plat->menu_section_libelle ? $plat->menu_section_libelle.' : ' : '' }}{{ $plat->produit?->libelle }}</td>
+                        <td class="num">{{ $plat->quantite }}</td>
+                        @if ((float) $plat->prix_unitaire > 0)
+                            <td class="num">+{{ Devise::formater((float) $plat->prix_unitaire, $devise) }}</td>
+                            <td class="num">{{ Devise::formater((float) $plat->quantite * (float) $plat->prix_unitaire, $devise) }}</td>
+                        @else
+                            <td class="num"></td>
+                            <td class="num"></td>
+                        @endif
+                    </tr>
+                @endforeach
             @endforeach
         </tbody>
     </table>

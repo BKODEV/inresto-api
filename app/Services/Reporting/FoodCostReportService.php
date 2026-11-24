@@ -27,17 +27,15 @@ class FoodCostReportService
      */
     public function parProduit(Periode $periode, ?array $siteIds, ?int $pdvId): array
     {
-        $rows = $this->lignesVenduesQuery($periode, $siteIds, $pdvId)
-            ->join('fiches_techniques as ft', 'ft.id', '=', 'l.fiche_technique_id')
-            ->join('produits as pr', 'pr.id', '=', 'l.produit_id')
+        $rows = $this->seulementValorisees($this->avecLigneMenu($this->lignesVenduesQuery($periode, $siteIds, $pdvId)))
+            ->leftJoin('fiches_techniques as ft', 'ft.id', '=', 'l.fiche_technique_id')
             ->leftJoinSub($this->coutReelParLigne(), 'mv', 'mv.reference_id', '=', 'l.id')
-            ->whereNotNull('l.fiche_technique_id')
-            ->groupBy('l.produit_id', 'pr.libelle')
+            ->groupByRaw("{$this->produitVendu}, pr.libelle")
             ->selectRaw(
-                'l.produit_id, pr.libelle as produit, '.
-                'SUM(l.quantite) as quantite_vendue, '.
+                "{$this->produitVendu} as produit_id, pr.libelle as produit, ".
+                "{$this->quantiteVendue} as quantite_vendue, ".
                 'SUM(l.quantite * l.prix_unitaire) as ca, '.
-                'SUM(ft.cout_matiere * l.quantite) as cout_theorique, '.
+                'SUM(COALESCE(ft.cout_matiere, 0) * l.quantite) as cout_theorique, '.
                 'SUM(COALESCE(mv.cout_reel, 0)) as cout_reel'
             )
             ->get();
@@ -65,16 +63,15 @@ class FoodCostReportService
      */
     public function parPointDeVente(Periode $periode, ?array $siteIds, ?int $pdvId): array
     {
-        $rows = $this->lignesVenduesQuery($periode, $siteIds, $pdvId)
-            ->join('fiches_techniques as ft', 'ft.id', '=', 'l.fiche_technique_id')
+        $rows = $this->seulementValorisees($this->lignesVenduesQuery($periode, $siteIds, $pdvId))
+            ->leftJoin('fiches_techniques as ft', 'ft.id', '=', 'l.fiche_technique_id')
             ->leftJoinSub($this->coutReelParLigne(), 'mv', 'mv.reference_id', '=', 'l.id')
-            ->whereNotNull('l.fiche_technique_id')
             ->groupBy('pdv.id', 'pdv.nom')
             ->selectRaw(
                 'pdv.id as point_de_vente_id, pdv.nom as point_de_vente, '.
-                'SUM(l.quantite) as quantite_vendue, '.
+                "{$this->quantiteVendue} as quantite_vendue, ".
                 'SUM(l.quantite * l.prix_unitaire) as ca, '.
-                'SUM(ft.cout_matiere * l.quantite) as cout_theorique, '.
+                'SUM(COALESCE(ft.cout_matiere, 0) * l.quantite) as cout_theorique, '.
                 'SUM(COALESCE(mv.cout_reel, 0)) as cout_reel'
             )
             ->get();
@@ -106,13 +103,12 @@ class FoodCostReportService
             ->selectRaw('COALESCE(SUM(l.quantite * l.prix_unitaire), 0) as ca')
             ->value('ca');
 
-        $valorise = $this->lignesVenduesQuery($periode, $siteIds, $pdvId)
-            ->join('fiches_techniques as ft', 'ft.id', '=', 'l.fiche_technique_id')
+        $valorise = $this->seulementValorisees($this->lignesVenduesQuery($periode, $siteIds, $pdvId))
+            ->leftJoin('fiches_techniques as ft', 'ft.id', '=', 'l.fiche_technique_id')
             ->leftJoinSub($this->coutReelParLigne(), 'mv', 'mv.reference_id', '=', 'l.id')
-            ->whereNotNull('l.fiche_technique_id')
             ->selectRaw(
                 'COALESCE(SUM(l.quantite * l.prix_unitaire), 0) as ca_valorise, '.
-                'COALESCE(SUM(ft.cout_matiere * l.quantite), 0) as cout_theorique, '.
+                'COALESCE(SUM(COALESCE(ft.cout_matiere, 0) * l.quantite), 0) as cout_theorique, '.
                 'COALESCE(SUM(COALESCE(mv.cout_reel, 0)), 0) as cout_reel'
             )
             ->first();
@@ -175,8 +171,11 @@ class FoodCostReportService
      */
     private function baseNonValorisee(Periode $periode, ?array $siteIds, ?int $pdvId): Builder
     {
+        // Une ligne menu n'a jamais de fiche : ce sont ses plats qui sont
+        // valorisés, ou non, chacun par la sienne.
         return $this->lignesVenduesQuery($periode, $siteIds, $pdvId)
-            ->whereNull('l.fiche_technique_id');
+            ->whereNull('l.fiche_technique_id')
+            ->where('l.est_menu', false);
     }
 
     /**

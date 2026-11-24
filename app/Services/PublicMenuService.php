@@ -78,7 +78,8 @@ class PublicMenuService
      * Produits de la carte regroupés par catégorie, dans l'ordre d'affichage.
      *
      * Un produit désactivé SUR LA CARTE, comme un produit désactivé globalement,
-     * est exclu : le client ne voit que ce qui est réellement proposé. Les
+     * est exclu : le client ne voit que ce qui est réellement proposé. Un menu
+     * ne montre que ses plats disponibles. Les
      * catégories vidées par ce filtrage disparaissent d'elles-mêmes.
      *
      * @return Collection<int, array{libelle: string, produits: Collection<int, CarteProduit>}>
@@ -89,9 +90,19 @@ class PublicMenuService
             ->where('carte_id', $carte->id)
             ->where('statut', Statut::Actif->value)
             ->whereHas('produit', fn ($query) => $query->where('statut', Statut::Actif->value))
-            ->with('produit.categorie')
+            ->with([
+                'produit.categorie',
+                'produit.sectionsMenu.propositions' => fn ($query) => $query
+                    ->whereHas('produit', fn ($produit) => $produit->where('statut', Statut::Actif->value))
+                    ->with('produit'),
+            ])
             ->orderBy('ordre')
-            ->get();
+            ->get()
+            // Un menu dont une section n'a plus aucun plat disponible ne peut
+            // pas être servi : il ne s'affiche pas.
+            ->reject(fn (CarteProduit $ligne): bool => $ligne->produit->est_menu
+                && ($ligne->produit->sectionsMenu->isEmpty()
+                    || $ligne->produit->sectionsMenu->contains(fn ($section): bool => $section->propositions->isEmpty())));
 
         return $lignes
             ->groupBy(fn (CarteProduit $ligne) => $ligne->produit->categorie_id)

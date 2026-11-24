@@ -5,6 +5,8 @@ declare(strict_types=1);
 use App\Models\Carte;
 use App\Models\CarteProduit;
 use App\Models\CategorieProduit;
+use App\Models\MenuSection;
+use App\Models\MenuSectionProduit;
 use App\Models\ParametreEtablissement;
 use App\Models\PointDeVente;
 use App\Models\Produit;
@@ -212,7 +214,7 @@ it('n\'expose aucune donnée interne ou de gestion sur le menu public', function
 
     expect($corps['point_de_vente'])->toBe(['nom' => $pdv->nom, 'type' => $pdv->type->value])
         ->and(array_keys($corps['categories'][0]['produits'][0]))
-        ->toBe(['libelle', 'description', 'allergenes', 'photo_url', 'prix'])
+        ->toBe(['libelle', 'description', 'allergenes', 'photo_url', 'prix', 'est_menu', 'composition'])
         ->and($brut)->not->toContain($table->public_token);
 });
 
@@ -331,4 +333,76 @@ it('refuse les PDF de QR sans la permission table.view', function () {
 
     getJson("/api/tables/{$table->id}/qr-pdf")->assertForbidden();
     getJson("/api/points-de-vente/{$pdv->id}/qr-planche-pdf")->assertForbidden();
+});
+
+// ───────────────────── Menus (formules) ─────────────────────
+
+/**
+ * Ajoute « Menu Midi » à la carte : entrée au choix, plat imposé avec un
+ * supplément.
+ *
+ * @return array{menu: Produit, salade: Produit, soupe: Produit, poulet: Produit}
+ */
+function menuSurLaCarte(Carte $carte): array
+{
+    $menu = Produit::factory()->menu()->create(['libelle' => 'Menu Midi']);
+    CarteProduit::factory()->create(['carte_id' => $carte->id, 'produit_id' => $menu->id, 'prix_vente' => 8000]);
+
+    $salade = Produit::factory()->create(['libelle' => 'Salade avocat']);
+    $soupe = Produit::factory()->create(['libelle' => 'Soupe du jour']);
+    $poulet = Produit::factory()->create(['libelle' => 'Poulet DG']);
+
+    $entree = MenuSection::factory()->create(['produit_id' => $menu->id, 'libelle' => 'Entrée', 'ordre' => 1]);
+    MenuSectionProduit::factory()->create(['menu_section_id' => $entree->id, 'produit_id' => $salade->id, 'ordre' => 1]);
+    MenuSectionProduit::factory()->create(['menu_section_id' => $entree->id, 'produit_id' => $soupe->id, 'ordre' => 2]);
+    $plat = MenuSection::factory()->create(['produit_id' => $menu->id, 'libelle' => 'Plat', 'ordre' => 2]);
+    MenuSectionProduit::factory()->create(['menu_section_id' => $plat->id, 'produit_id' => $poulet->id, 'supplement' => 1000]);
+
+    return compact('menu', 'salade', 'soupe', 'poulet');
+}
+
+/**
+ * @return array<string, mixed>|null
+ */
+function menuPublic(TableSalle $table, string $libelle): ?array
+{
+    return collect(getJson("/api/public/menu/{$table->public_token}")->assertOk()->json('data.categories'))
+        ->flatMap(fn (array $categorie): array => $categorie['produits'])
+        ->firstWhere('libelle', $libelle);
+}
+
+it('affiche la composition d\'un menu, avec ses suppléments', function () {
+    ['table' => $table, 'carte' => $carte] = salleAvecCarteActive();
+    menuSurLaCarte($carte);
+
+    expect(menuPublic($table, 'Menu Midi'))->toMatchArray([
+        'prix' => 8000.0,
+        'est_menu' => true,
+        'composition' => [
+            ['libelle' => 'Entrée', 'nombre_choix' => 1, 'choix' => [
+                ['libelle' => 'Salade avocat', 'supplement' => 0.0],
+                ['libelle' => 'Soupe du jour', 'supplement' => 0.0],
+            ]],
+            ['libelle' => 'Plat', 'nombre_choix' => 1, 'choix' => [
+                ['libelle' => 'Poulet DG', 'supplement' => 1000.0],
+            ]],
+        ],
+    ]);
+});
+
+it('retire d\'un menu public un plat désactivé', function () {
+    ['table' => $table, 'carte' => $carte] = salleAvecCarteActive();
+    ['soupe' => $soupe] = menuSurLaCarte($carte);
+    $soupe->update(['statut' => 'inactif']);
+
+    expect(collect(menuPublic($table, 'Menu Midi')['composition'][0]['choix'])->pluck('libelle')->all())->toBe(['Salade avocat']);
+});
+
+it('masque un menu dont une section n\'a plus aucun plat disponible', function () {
+    ['table' => $table, 'carte' => $carte] = salleAvecCarteActive();
+    ['poulet' => $poulet] = menuSurLaCarte($carte);
+    $poulet->update(['statut' => 'inactif']);
+
+    expect(menuPublic($table, 'Menu Midi'))->toBeNull()
+        ->and(menuPublic($table, 'Attiéké poisson'))->not->toBeNull();
 });

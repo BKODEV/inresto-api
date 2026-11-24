@@ -2,7 +2,10 @@
     use App\Enums\TypeImpression;
     use App\Helpers\Devise;
     $devise = $parametre?->devise;
-    $lignesActives = $commande->lignes->filter(fn ($ligne) => $ligne->estActive());
+    $actives = $commande->lignes->filter(fn ($ligne) => $ligne->estActive());
+    // Les plats d'un menu s'impriment sous leur menu, pas comme des ventes à part.
+    $lignesActives = $actives->whereNull('ligne_menu_id')->values();
+    $platsDuMenu = $actives->whereNotNull('ligne_menu_id')->groupBy('ligne_menu_id');
     $reste = $commande->resteAPayer();
 
     // Deux états d'un seul ticket. L'addition DEMANDE le paiement, le reçu le
@@ -103,6 +106,13 @@
                     <td class="pu" colspan="2">P.U. {{ Devise::formater((float) $ligne->prix_unitaire, $devise) }}</td>
                 </tr>
             @endif
+            {{-- Plats du menu : en retrait, montant seulement s'il y a un supplément. --}}
+            @foreach ($platsDuMenu->get($ligne->id, collect()) as $plat)
+                <tr>
+                    <td class="pu">· {{ $plat->quantite }} × {{ $plat->produit?->libelle }}</td>
+                    <td class="num pu">@if ((float) $plat->prix_unitaire > 0)+{{ Devise::formater((float) $plat->quantite * (float) $plat->prix_unitaire, $devise) }}@endif</td>
+                </tr>
+            @endforeach
         @endforeach
     </table>
 

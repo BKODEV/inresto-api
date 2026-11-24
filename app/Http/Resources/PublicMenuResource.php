@@ -72,6 +72,19 @@ class PublicMenuResource extends JsonResource
                 // Le prix affiché est celui de la carte, pas du produit : un même
                 // produit peut être vendu à des prix différents selon la carte.
                 'prix' => (float) $ligne->prix_vente,
+                'est_menu' => $ligne->produit->est_menu,
+                // Ce que le convive peut prendre dans le menu, section par
+                // section. Vide pour un plat simple.
+                'composition' => $ligne->produit->est_menu
+                    ? $ligne->produit->sectionsMenu->map(fn ($section): array => [
+                        'libelle' => $section->libelle,
+                        'nombre_choix' => $section->nombre_choix,
+                        'choix' => $section->propositions->map(fn ($proposition): array => [
+                            'libelle' => $proposition->produit->libelle,
+                            'supplement' => (float) $proposition->supplement,
+                        ])->values()->all(),
+                    ])->values()->all()
+                    : [],
             ])
             ->all();
     }

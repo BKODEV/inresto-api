@@ -576,3 +576,53 @@ it('ne contient aucune donnée d\'établissement codée en dur (revente)', funct
         expect(file_get_contents($fichier))->not->toContain('Innov');
     }
 });
+
+/**
+ * Un menu vendu : le client paie le menu, pas trois plats. Ses plats
+ * s'impriment sous lui, chiffrés seulement quand ils portent un supplément.
+ */
+function pdfCommandeAvecMenu(): CommandeClient
+{
+    $commande = pdfCommandeClient();
+    $menu = LigneCommandeClient::factory()->create([
+        'commande_client_id' => $commande->id,
+        'produit_id' => Produit::factory()->menu()->create(['libelle' => 'Menu Midi'])->id,
+        'est_menu' => true,
+        'quantite' => 1,
+        'prix_unitaire' => 8000,
+    ]);
+    foreach ([['Salade avocat', 'Entrée', 0], ['Côte de bœuf', 'Plat', 2000]] as [$libelle, $section, $supplement]) {
+        LigneCommandeClient::factory()->create([
+            'commande_client_id' => $commande->id,
+            'produit_id' => Produit::factory()->create(['libelle' => $libelle])->id,
+            'ligne_menu_id' => $menu->id,
+            'menu_section_libelle' => $section,
+            'quantite' => 1,
+            'prix_unitaire' => $supplement,
+        ]);
+    }
+
+    return $commande->fresh();
+}
+
+it('imprime les plats d\'un menu sous le menu sur le ticket', function () {
+    $html = app(PdfService::class)->htmlTicketClient(pdfCommandeAvecMenu(), TypeImpression::Addition);
+
+    expect($html)
+        ->toContain('1 × Menu Midi')
+        ->toContain('8 000 XOF')
+        ->toContain('· 1 × Salade avocat')
+        ->toContain('· 1 × Côte de bœuf')
+        ->toContain('+2 000 XOF')
+        ->and(strpos($html, 'Menu Midi'))->toBeLessThan(strpos($html, 'Salade avocat'));
+});
+
+it('imprime les plats d\'un menu sous le menu sur la facture', function () {
+    $html = app(PdfService::class)->htmlFactureClient(pdfCommandeAvecMenu());
+
+    expect($html)
+        ->toContain('Menu Midi')
+        ->toContain('· Entrée : Salade avocat')
+        ->toContain('· Plat : Côte de bœuf')
+        ->toContain('+2 000 XOF');
+});

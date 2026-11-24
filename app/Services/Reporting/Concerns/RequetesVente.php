@@ -63,6 +63,40 @@ trait RequetesVente
     }
 
     /**
+     * Produit auquel une ligne est rattachée dans les vues par produit : le
+     * plat d'un menu compte pour son menu (son supplément est du chiffre du
+     * menu, son coût aussi). Suppose la jointure {@see avecLigneMenu()}.
+     */
+    protected string $produitVendu = 'COALESCE(lm.produit_id, l.produit_id)';
+
+    /**
+     * Quantité vendue : les plats d'un menu ne sont pas des ventes en plus du
+     * menu, seul le menu est compté.
+     */
+    protected string $quantiteVendue = 'SUM(CASE WHEN l.ligne_menu_id IS NULL THEN l.quantite ELSE 0 END)';
+
+    /**
+     * Rattache chaque ligne à sa ligne menu éventuelle (alias `lm`) et au
+     * produit vendu (alias `pr`).
+     */
+    protected function avecLigneMenu(Builder $query): Builder
+    {
+        return $query
+            ->leftJoin('lignes_commande_client as lm', 'lm.id', '=', 'l.ligne_menu_id')
+            ->join('produits as pr', fn ($join) => $join->whereRaw("pr.id = {$this->produitVendu}"));
+    }
+
+    /**
+     * Lignes valorisées : celles qui ont une fiche figée, et les lignes menu.
+     * Un menu n'a pas de fiche ; son coût est celui de ses plats, qui sont
+     * valorisés chacun par la leur.
+     */
+    protected function seulementValorisees(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNotNull('l.fiche_technique_id')->orWhere('l.est_menu', true));
+    }
+
+    /**
      * Commandes vendues sur la période et le périmètre. Expose les alias `cc`,
      * `pdv`, `sc`.
      *
