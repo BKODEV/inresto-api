@@ -13,10 +13,11 @@ use Spatie\Permission\PermissionRegistrar;
  * Crée les 6 rôles système (livrés, non supprimables) avec leur description,
  * leur niveau de sécurité et un jeu de permissions cohérent.
  *
- * Tourne à chaque déploiement : un rôle déjà en place n'est jamais réécrit
- * (description, niveau et permissions réglés en prod sont conservés). Il reçoit
- * seulement les permissions que {@see PermissionSeeder} vient de créer et que
- * sa définition prévoit. Le super-admin, lui, a toujours toutes les permissions.
+ * Lancé par `inresto:install` seulement, pas par db:seed : une fois l'instance
+ * installée, les rôles se gèrent depuis l'écran Rôles (permissions, et nom
+ * hormis celui du super-admin). Relancé sur une instance qui a déjà ses rôles,
+ * il ne crée donc que le super-admin s'il manque, sans quoi un rôle renommé
+ * reviendrait sous son nom d'origine.
  */
 class RoleSeeder extends Seeder
 {
@@ -24,7 +25,16 @@ class RoleSeeder extends Seeder
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
+        $instanceNeuve = ! Role::query()
+            ->where('is_system', true)
+            ->where('name', '!=', Role::SUPER_ADMIN)
+            ->exists();
+
         foreach ($this->definitions() as $name => $def) {
+            if ($name !== Role::SUPER_ADMIN && ! $instanceNeuve) {
+                continue;
+            }
+
             /** @var Role $role */
             $role = Role::query()->firstOrCreate(
                 ['name' => $name, 'guard_name' => 'api'],
@@ -35,13 +45,9 @@ class RoleSeeder extends Seeder
                 ],
             );
 
-            if ($name === Role::SUPER_ADMIN) {
-                $role->syncPermissions(Permission::query()->where('guard_name', 'api')->get());
-            } elseif ($role->wasRecentlyCreated) {
-                $role->syncPermissions($def['permissions']);
-            } else {
-                $role->givePermissionTo(array_values(array_intersect($def['permissions'], PermissionSeeder::$creees)));
-            }
+            $role->syncPermissions($name === Role::SUPER_ADMIN
+                ? Permission::query()->where('guard_name', 'api')->get()
+                : $def['permissions']);
         }
     }
 

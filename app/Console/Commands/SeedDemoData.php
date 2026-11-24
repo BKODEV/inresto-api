@@ -30,6 +30,7 @@ use App\Services\InventaireService;
 use App\Services\ReceptionService;
 use App\Services\SousRecetteService;
 use App\Services\StockService;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -40,7 +41,7 @@ use Illuminate\Support\Collection;
  * Remplit la base avec des données de DÉMONSTRATION via les factories.
  *
  * À distinguer des seeders (`db:seed`), réservés aux données par défaut
- * réelles (permissions, super-admin, site par défaut). Cette commande est
+ * réelles (permissions, site par défaut, référentiels). Cette commande est
  * volontairement enrichie au fil des modules : ajoutez ici la génération des
  * nouvelles entités à chaque évolution du domaine.
  *
@@ -60,6 +61,9 @@ class SeedDemoData extends Command
         if (! $this->confirmToProceed()) {
             return self::FAILURE;
         }
+
+        // Les rôles système ne sont plus posés par db:seed (voir RoleSeeder).
+        $this->callSilent('db:seed', ['--class' => RoleSeeder::class, '--force' => true]);
 
         $sites = $this->creerSites();
         $this->creerUtilisateurs($sites);
@@ -105,8 +109,7 @@ class SeedDemoData extends Command
      * opérationnel (hors super-admin), rattaché à ce site comme périmètre
      * métier. Permet de tester le RBAC site par site en démo.
      *
-     * Suppose les rôles système déjà présents (lancer `inresto:install` ou
-     * `db:seed` avant cette commande).
+     * Les rôles système sont posés en début de commande ({@see RoleSeeder}).
      *
      * @param  Collection<int, Site>  $sites
      */

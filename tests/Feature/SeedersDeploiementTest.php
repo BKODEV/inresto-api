@@ -9,6 +9,7 @@ use App\Models\MatierePremiere;
 use App\Models\Role;
 use App\Models\Site;
 use App\Models\UniteDeMesure;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
@@ -68,41 +69,55 @@ it('ne recrée pas un référentiel ou le site renommés en prod', function (): 
         ->and(Site::query()->pluck('code')->all())->toBe(['MARCORY']);
 });
 
-it('conserve les réglages faits en prod sur un rôle système', function (): void {
+it('ne touche pas aux rôles réglés en prod, mais donne au super-admin les nouvelles permissions', function (): void {
     seedRbac();
     $gerant = Role::findByName('gerant', 'api');
-    $gerant->update(['description' => 'Responsable du site', 'niveau' => 45]);
+    $gerant->update(['name' => 'manager', 'description' => 'Responsable du site', 'niveau' => 45]);
     $gerant->revokePermissionTo('parametre.view');
-
-    seedRbac();
-
-    $gerant->refresh();
-    expect($gerant->description)->toBe('Responsable du site')
-        ->and($gerant->niveau)->toBe(45)
-        ->and($gerant->hasPermissionTo('parametre.view'))->toBeFalse();
-});
-
-it('donne aux rôles existants les seules permissions nouvelles du code', function (): void {
-    seedRbac();
-    $gerant = Role::findByName('gerant', 'api');
-    $gerant->revokePermissionTo('commande_client.view');
     // Simule une permission ajoutée au catalogue depuis le dernier déploiement.
-    Permission::findByName('parametre.view', 'api')->delete();
+    Permission::findByName('commande_client.view', 'api')->delete();
     app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-    seedRbac();
+    test()->seed();
 
-    $gerant = Role::findByName('gerant', 'api');
-    expect($gerant->hasPermissionTo('parametre.view'))->toBeTrue()
+    $gerant->refresh();
+    expect(Role::query()->where('name', 'gerant')->exists())->toBeFalse()
+        ->and($gerant->description)->toBe('Responsable du site')
+        ->and($gerant->niveau)->toBe(45)
+        ->and($gerant->hasPermissionTo('parametre.view'))->toBeFalse()
         ->and($gerant->hasPermissionTo('commande_client.view'))->toBeFalse()
+        ->and(Role::findByName(Role::SUPER_ADMIN, 'api')->hasPermissionTo('commande_client.view'))->toBeTrue()
         ->and(Role::findByName(Role::SUPER_ADMIN, 'api')->permissions()->count())->toBe(Permission::query()->count());
 });
 
-it('refuse de renommer un rôle système', function (): void {
+it('ne recrée pas un rôle système renommé quand on relance inresto:install', function (): void {
+    seedRbac();
+    Role::findByName('gerant', 'api')->update(['name' => 'manager']);
+
+    test()->seed(RoleSeeder::class);
+
+    expect(Role::query()->where('name', 'gerant')->exists())->toBeFalse()
+        ->and(Role::query()->count())->toBe(6);
+});
+
+it('recrée le super-admin s\'il manque, sans recréer les autres rôles', function (): void {
+    seedRbac();
+    Role::findByName(Role::SUPER_ADMIN, 'api')->delete();
+    Role::findByName('serveur', 'api')->delete();
+
+    test()->seed(RoleSeeder::class);
+
+    expect(Role::query()->where('name', Role::SUPER_ADMIN)->exists())->toBeTrue()
+        ->and(Role::query()->where('name', 'serveur')->exists())->toBeFalse();
+});
+
+it('autorise le super-admin à renommer un rôle système, sauf le super-admin', function (): void {
     seedRbac();
     actingAsSuperAdmin();
     $gerant = Role::findByName('gerant', 'api');
+    $superAdmin = Role::findByName(Role::SUPER_ADMIN, 'api');
 
-    putJson("/api/roles/{$gerant->id}", ['name' => 'manager'])->assertUnprocessable()->assertJsonValidationErrors('name');
-    putJson("/api/roles/{$gerant->id}", ['name' => 'gerant', 'description' => 'Responsable'])->assertOk();
+    putJson("/api/roles/{$gerant->id}", ['name' => 'manager'])->assertOk()->assertJsonPath('data.name', 'manager');
+    putJson("/api/roles/{$superAdmin->id}", ['name' => 'root'])->assertUnprocessable()->assertJsonValidationErrors('name');
+    putJson("/api/roles/{$superAdmin->id}", ['name' => Role::SUPER_ADMIN, 'description' => 'Tous les droits'])->assertOk();
 });

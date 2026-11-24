@@ -175,8 +175,9 @@ jobs:
             sudo -u www-data php artisan config:clear
             sudo -u www-data php artisan migrate --force
 
-            # Seeders idempotents. DatabaseSeeder n'inclut PAS SuperAdminSeeder (il remettrait
-            # le mot de passe par défaut) : le super-admin se crée une fois, à la main.
+            # Seeders idempotents. DatabaseSeeder n'inclut ni SuperAdminSeeder (il remettrait
+            # le mot de passe par défaut) ni RoleSeeder (les rôles se gèrent dans l'écran
+            # Rôles) : rôles et super-admin se créent une fois, via inresto:install.
             sudo -u www-data php artisan db:seed --force
 
             sudo -u www-data php artisan optimize:clear

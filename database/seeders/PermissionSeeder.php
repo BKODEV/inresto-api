@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Models\Role;
 use App\Support\PermissionCatalog;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\Models\Permission;
@@ -13,33 +14,27 @@ use Spatie\Permission\PermissionRegistrar;
  * Crée toutes les permissions de l'application à partir de la source unique
  * {@see PermissionCatalog}. Idempotent : relançable sans duplication.
  *
- * Retient les permissions créées par ce passage : {@see RoleSeeder} ne donne
- * aux rôles déjà en place que celles-là, sans toucher aux réglages faits en prod.
+ * Tourne à chaque déploiement. Le super-admin, s'il existe, reçoit toutes les
+ * permissions (y compris les nouvelles) ; les autres rôles se règlent depuis
+ * l'écran Rôles.
  */
 class PermissionSeeder extends Seeder
 {
-    /**
-     * Permissions créées lors du dernier passage.
-     *
-     * @var list<string>
-     */
-    public static array $creees = [];
-
     public function run(): void
     {
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
-        self::$creees = [];
-
         foreach (PermissionCatalog::allPermissionNames() as $name) {
-            $permission = Permission::firstOrCreate([
+            Permission::firstOrCreate([
                 'name' => $name,
                 'guard_name' => 'api',
             ]);
-
-            if ($permission->wasRecentlyCreated) {
-                self::$creees[] = $name;
-            }
         }
+
+        Role::query()
+            ->where('name', Role::SUPER_ADMIN)
+            ->where('guard_name', 'api')
+            ->first()
+            ?->syncPermissions(Permission::query()->where('guard_name', 'api')->get());
     }
 }
