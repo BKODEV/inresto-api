@@ -18,6 +18,11 @@ class LigneCommandeClientResource extends JsonResource
             'id' => $this->id,
             'commande_client_id' => $this->commande_client_id,
             'produit_id' => $this->produit_id,
+            // Menu vendu : la ligne menu porte le prix, ses plats pointent vers
+            // elle par `ligne_menu_id` et suivent le circuit de la cuisine.
+            'est_menu' => $this->est_menu,
+            'ligne_menu_id' => $this->ligne_menu_id,
+            'menu_section_libelle' => $this->menu_section_libelle,
             'fiche_technique_id' => $this->fiche_technique_id,
             'quantite' => $this->quantite,
             'prix_unitaire' => $this->prix_unitaire,
@@ -32,6 +37,7 @@ class LigneCommandeClientResource extends JsonResource
             // Jamais partie en cuisine : se retire sans motif d'annulation.
             'retirable_sans_motif' => $this->estRetirableSansMotif(),
             'produit' => new ProduitResource($this->whenLoaded('produit')),
+            'composants' => self::collection($this->whenLoaded('composants')),
         ];
     }
 }

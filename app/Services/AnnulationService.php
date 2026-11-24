@@ -58,38 +58,51 @@ class AnnulationService
         // de saisie — elle disparaît sans laisser de trace. Écrire une
         // `annulation` ici noierait celles qui comptent vraiment sous le bruit
         // des « le client a changé d'avis ».
+        // Un plat de menu au brouillon ne se retire pas seul : le menu resterait
+        // facturé avec une section vide, sans que personne l'ait décidé.
+        if ($ligne->estComposantDeMenu() && $ligne->estRetirableSansMotif()) {
+            throw AnnulationException::platDeMenuAuBrouillon($ligne->id);
+        }
+
+        // Pour un menu : aucun de ses plats n'est parti, le retirer emporte ses
+        // plats (suppression en cascade).
         if ($ligne->estRetirableSansMotif()) {
             $this->retirerDuBrouillon($commande, $ligne);
 
             return null;
         }
 
-        // Le déstockage se fait ligne à ligne : c'est l'état de la LIGNE qui dit
-        // si du stock est à recréditer, pas celui de la note. Une note « servie »
-        // peut porter un tour tout juste envoyé, pas encore déstocké.
-        $etaitServie = $ligne->estServie();
-        $sort = $etaitServie ? ($data['sort'] ?? null) : null;
+        $sort = $ligne->exigeUnSortDuStock() ? ($data['sort'] ?? null) : null;
 
-        return DB::transaction(function () use ($commande, $ligne, $data, $userId, $etaitServie, $sort): Annulation {
+        return DB::transaction(function () use ($commande, $ligne, $data, $userId, $sort): Annulation {
+            // Une seule annulation tracée, même pour un menu : c'est le geste du
+            // serveur qui compte, pas le nombre de plats qu'il emporte.
             $annulation = $ligne->morphMany(Annulation::class, 'annulable')->create([
                 'user_id' => $userId,
                 'sort' => $sort,
                 'motif' => $data['motif'],
             ]);
 
-            // Remise en stock : on recrédite les matières de la fiche figée.
-            // « perte » : le plat est consommé puis jeté → aucun mouvement
-            // supplémentaire, le sortie_vente initial suffit (juste tracé).
-            if ($etaitServie && $sort === 'remise_en_stock') {
-                $this->recrediter($commande, $ligne, $annulation, $userId);
+            $aAnnoncer = new EloquentCollection([$ligne]);
+            $this->retirerLigne($commande, $ligne, $annulation, $sort, $userId);
+
+            if ($ligne->estLigneMenu()) {
+                foreach ($ligne->composants()->where('statut', Statut::Actif->value)->get() as $plat) {
+                    if ($plat->estRetirableSansMotif()) {
+                        $plat->delete();
+
+                        continue;
+                    }
+
+                    $this->retirerLigne($commande, $plat, $annulation, $sort, $userId);
+                    $aAnnoncer->push($plat);
+                }
             }
 
-            $ligne->statut = Statut::Inactif;
-            $ligne->save();
-
             // Le poste qui a reçu le plat doit apprendre qu'il ne faut plus le
-            // faire. Sans effet si la ligne était déjà servie.
-            $this->bonsCuisine->emettreAnnulation($commande, new EloquentCollection([$ligne]), $userId);
+            // faire. Sans effet si la ligne était déjà servie, ou si c'est une
+            // ligne menu (jamais partie en cuisine).
+            $this->bonsCuisine->emettreAnnulation($commande, $aAnnoncer, $userId);
             // Le bon qui l'avait envoyée attend peut-être encore à la caisse :
             // il perd ce plat, et l'annulation n'a alors rien à arrêter.
             $this->bonsCuisine->reviserAttente([$commande->id]);
@@ -98,6 +111,25 @@ class AnnulationService
 
             return $annulation;
         });
+    }
+
+    /**
+     * Inactive une ligne annulée. Le déstockage se fait ligne à ligne : c'est
+     * l'état de la LIGNE qui dit si du stock est à recréditer, pas celui de la
+     * note — une note « servie » peut porter un tour tout juste envoyé.
+     *
+     * Remise en stock : on recrédite les matières de la fiche figée. « perte » :
+     * le plat est consommé puis jeté → aucun mouvement supplémentaire, le
+     * sortie_vente initial suffit (juste tracé).
+     */
+    private function retirerLigne(CommandeClient $commande, LigneCommandeClient $ligne, Annulation $annulation, ?string $sort, string $userId): void
+    {
+        if ($ligne->estServie() && $sort === 'remise_en_stock') {
+            $this->recrediter($commande, $ligne, $annulation, $userId);
+        }
+
+        $ligne->statut = Statut::Inactif;
+        $ligne->save();
     }
 
     /**

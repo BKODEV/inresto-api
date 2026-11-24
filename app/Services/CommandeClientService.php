@@ -17,6 +17,7 @@ use App\Models\CarteProduit;
 use App\Models\CommandeClient;
 use App\Models\FicheTechnique;
 use App\Models\LigneCommandeClient;
+use App\Models\Produit;
 use App\Models\SessionCaisse;
 use App\Models\TableSalle;
 use App\Models\User;
@@ -37,6 +38,7 @@ class CommandeClientService
         private readonly TableSalleService $tables,
         private readonly SessionCuisineService $sessionsCuisine,
         private readonly BonCuisineService $bonsCuisine,
+        private readonly MenuService $menus,
     ) {}
 
     /**
@@ -133,7 +135,7 @@ class CommandeClientService
             $this->recalculerMontantTotal($commande);
             $this->rafraichirStatut($commande);
 
-            return $ligne->load('produit');
+            return $ligne->load(['produit', 'composants.produit']);
         });
     }
 
@@ -166,8 +168,10 @@ class CommandeClientService
                 $this->creerLigne($commande, $data, null);
             }
 
+            // La ligne menu reste hors cuisine : ce sont ses plats qui partent.
             $enAttente = $commande->lignes()
                 ->where('statut', Statut::Actif->value)
+                ->where('est_menu', false)
                 ->whereNull('envoyee_le')
                 ->get();
 
@@ -549,7 +553,11 @@ class CommandeClientService
     /**
      * Crée une ligne au prix figé de la carte ACTIVE du point de vente.
      *
-     * @param  array{produit_id: int, quantite: int, commentaire?: string|null}  $data
+     * Un menu donne une ligne menu (le prix de la carte) et une ligne par plat
+     * choisi, au prix de son supplément. Seuls ces plats vont en cuisine ; ils
+     * n'ont pas à figurer sur la carte, c'est le menu qui y est.
+     *
+     * @param  array{produit_id: int, quantite: int, commentaire?: string|null, choix?: array<int, array{section_id: int, produit_id: int, commentaire?: string|null}>}  $data
      *
      * @throws CommandeClientException
      */
@@ -562,14 +570,50 @@ class CommandeClientService
             throw CommandeClientException::produitHorsCarte((int) $data['produit_id']);
         }
 
-        return $commande->lignes()->create([
-            'produit_id' => $data['produit_id'],
+        /** @var Produit $produit */
+        $produit = Produit::query()->findOrFail($data['produit_id']);
+
+        if (! $produit->est_menu) {
+            if (! empty($data['choix'])) {
+                throw CommandeClientException::choixSurProduitSimple($produit->id);
+            }
+
+            return $commande->lignes()->create([
+                'produit_id' => $data['produit_id'],
+                'quantite' => $data['quantite'],
+                'prix_unitaire' => $prixUnitaire,
+                'commentaire' => $data['commentaire'] ?? null,
+                'statut' => Statut::Actif->value,
+                'envoyee_le' => $envoyeeLe,
+            ]);
+        }
+
+        $plats = $this->menus->resoudreChoix($produit, $data['choix'] ?? [], (int) $data['quantite']);
+
+        $ligneMenu = $commande->lignes()->create([
+            'produit_id' => $produit->id,
+            'est_menu' => true,
             'quantite' => $data['quantite'],
             'prix_unitaire' => $prixUnitaire,
             'commentaire' => $data['commentaire'] ?? null,
             'statut' => Statut::Actif->value,
-            'envoyee_le' => $envoyeeLe,
         ]);
+
+        foreach ($plats as $plat) {
+            $commande->lignes()->create([
+                'produit_id' => $plat['produit_id'],
+                'ligne_menu_id' => $ligneMenu->id,
+                'menu_section_id' => $plat['section']->id,
+                'menu_section_libelle' => $plat['section']->libelle,
+                'quantite' => $plat['quantite'],
+                'prix_unitaire' => $plat['supplement'],
+                'commentaire' => $plat['commentaire'],
+                'statut' => Statut::Actif->value,
+                'envoyee_le' => $envoyeeLe,
+            ]);
+        }
+
+        return $ligneMenu;
     }
 
     /**
@@ -589,7 +633,12 @@ class CommandeClientService
             return;
         }
 
-        $actives = $commande->lignes()->where('statut', Statut::Actif->value)->get();
+        // Une ligne menu ne part jamais en cuisine : l'état de la note se lit
+        // sur les plats, les siens compris.
+        $actives = $commande->lignes()
+            ->where('statut', Statut::Actif->value)
+            ->where('est_menu', false)
+            ->get();
 
         $commande->statut = match (true) {
             $actives->isEmpty() => StatutCommandeClient::Ouverte,

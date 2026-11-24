@@ -59,7 +59,7 @@ class BonCuisineService
         $pointDeVenteId = $this->pointDeVenteDe($commande);
         $routage = $this->routage($pointDeVenteId);
 
-        $lignes->loadMissing('produit');
+        $lignes->loadMissing(['produit', 'ligneMenu.produit']);
 
         $groupes = $lignes
             ->groupBy(fn (LigneCommandeClient $ligne): string => $this->cle($routage($ligne)))
@@ -99,7 +99,7 @@ class BonCuisineService
         $routage = $this->routage($pointDeVenteId);
         $origines = $this->bonsDOrigine($aAnnoncer);
 
-        $aAnnoncer->loadMissing('produit');
+        $aAnnoncer->loadMissing(['produit', 'ligneMenu.produit']);
 
         $destinations = $aAnnoncer->mapWithKeys(function (LigneCommandeClient $ligne) use ($origines, $routage): array {
             /** @var BonCuisine|null $origine */
@@ -337,7 +337,7 @@ class BonCuisineService
                 LigneBonCuisine::create([
                     'bon_cuisine_id' => $bon->id,
                     'ligne_commande_client_id' => $ligne->id,
-                    'produit_libelle' => $ligne->produit?->libelle ?? 'Produit #'.$ligne->produit_id,
+                    'produit_libelle' => $ligne->libelleCuisine(),
                     'quantite' => $ligne->quantite,
                     'commentaire' => $ligne->commentaire,
                 ]);

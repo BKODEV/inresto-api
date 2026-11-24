@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\Statut;
 use App\Enums\StatutFicheTechnique;
+use App\Exceptions\CommandeClientException;
 use App\Exceptions\ProduitException;
 use App\Models\MenuSection;
 use App\Models\Produit;
@@ -130,6 +132,79 @@ class MenuService
         }
 
         return ['min' => round($min, 2), 'max' => round($max, 2), 'complet' => $complet];
+    }
+
+    /**
+     * Traduit les choix du client en plats à servir, pour UN menu vendu
+     * `$quantite` fois (les mêmes choix valent pour chaque exemplaire).
+     *
+     * Chaque section doit recevoir exactement `nombre_choix` choix ; une
+     * section imposée se remplit d'office si aucun choix n'est transmis. Un
+     * même plat pris deux fois devient un seul plat en quantité double.
+     *
+     * @param  array<int, array{section_id: int, produit_id: int, commentaire?: string|null}>  $choix
+     * @return list<array{section: MenuSection, produit_id: int, quantite: int, supplement: string, commentaire: string|null}>
+     *
+     * @throws CommandeClientException
+     */
+    public function resoudreChoix(Produit $menu, array $choix, int $quantite): array
+    {
+        $sections = $menu->sectionsMenu()->with('propositions.produit')->get();
+
+        if ($sections->isEmpty()) {
+            throw CommandeClientException::menuSansComposition($menu->libelle);
+        }
+
+        $parSection = collect($choix)->groupBy(fn (array $c): int => (int) $c['section_id']);
+
+        foreach ($parSection->keys() as $sectionId) {
+            if (! $sections->contains('id', $sectionId)) {
+                throw CommandeClientException::sectionHorsMenu($sectionId, $menu->libelle);
+            }
+        }
+
+        $plats = [];
+
+        foreach ($sections as $section) {
+            $retenus = $parSection->get($section->id, collect())->values();
+
+            if ($retenus->isEmpty() && $section->estImposee()) {
+                $retenus = collect(array_fill(0, $section->nombre_choix, [
+                    'section_id' => $section->id,
+                    'produit_id' => $section->propositions->first()->produit_id,
+                ]));
+            }
+
+            if ($retenus->count() !== $section->nombre_choix) {
+                throw CommandeClientException::nombreDeChoix($section->libelle, $section->nombre_choix, $retenus->count());
+            }
+
+            foreach ($retenus as $retenu) {
+                $proposition = $section->propositions->firstWhere('produit_id', (int) $retenu['produit_id']);
+
+                if ($proposition === null) {
+                    throw CommandeClientException::choixHorsSection((int) $retenu['produit_id'], $section->libelle);
+                }
+
+                if ($proposition->produit === null || $proposition->produit->statut !== Statut::Actif) {
+                    throw CommandeClientException::choixIndisponible($section->libelle);
+                }
+
+                $commentaire = ($retenu['commentaire'] ?? null) ?: null;
+                $cle = $section->id.'|'.$proposition->produit_id.'|'.$commentaire;
+
+                $plats[$cle] ??= [
+                    'section' => $section,
+                    'produit_id' => $proposition->produit_id,
+                    'quantite' => 0,
+                    'supplement' => (string) $proposition->supplement,
+                    'commentaire' => $commentaire,
+                ];
+                $plats[$cle]['quantite'] += $quantite;
+            }
+        }
+
+        return array_values($plats);
     }
 
     /**

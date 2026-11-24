@@ -31,10 +31,10 @@ class AnnulerLigneRequest extends FormRequest
             // déchargé. Une ligne encore au brouillon se retire sans rien
             // justifier, sinon la table `annulations` — celle qui sert à
             // repérer les fraudes — se remplirait de « erreur de saisie ».
-            'motif' => [$ligne->estEnvoyee() ? 'required' : 'nullable', 'string'],
+            'motif' => [$ligne->exigeUnMotif() ? 'required' : 'nullable', 'string'],
             // `sort` n'est obligatoire que si la LIGNE a déjà été déstockée.
             'sort' => [
-                $ligne->estServie() ? 'required' : 'nullable',
+                $ligne->exigeUnSortDuStock() ? 'required' : 'nullable',
                 Rule::in(['remise_en_stock', 'perte']),
             ],
         ];

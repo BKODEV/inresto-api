@@ -39,6 +39,11 @@ class EnvoyerEnCuisineRequest extends FormRequest
             'lignes.*.produit_id' => ['required', 'integer', 'exists:produits,id'],
             'lignes.*.quantite' => ['required', 'integer', 'min:1'],
             'lignes.*.commentaire' => ['nullable', 'string', 'max:255'],
+            // Plats choisis quand le produit est un menu (voir StoreCommandeClientLigneRequest).
+            'lignes.*.choix' => ['sometimes', 'array', 'max:50'],
+            'lignes.*.choix.*.section_id' => ['required', 'integer'],
+            'lignes.*.choix.*.produit_id' => ['required', 'integer'],
+            'lignes.*.choix.*.commentaire' => ['nullable', 'string', 'max:255'],
         ];
     }
 

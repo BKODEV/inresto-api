@@ -102,4 +102,34 @@ class CommandeClientException extends RuntimeException
     {
         return new self("Encaissement impossible : il reste {$reste} à payer.");
     }
+
+    public static function menuSansComposition(string $menu): self
+    {
+        return new self("Le menu « {$menu} » n'a pas de composition : il ne peut pas être vendu.");
+    }
+
+    public static function sectionHorsMenu(int $sectionId, string $menu): self
+    {
+        return new self("La section (id: {$sectionId}) n'appartient pas au menu « {$menu} ».");
+    }
+
+    public static function choixHorsSection(int $produitId, string $section): self
+    {
+        return new self("Le produit (id: {$produitId}) n'est pas proposé dans la section « {$section} ».");
+    }
+
+    public static function choixIndisponible(string $section): self
+    {
+        return new self("Un plat choisi dans la section « {$section} » n'est plus disponible.");
+    }
+
+    public static function nombreDeChoix(string $section, int $attendu, int $recu): self
+    {
+        return new self("La section « {$section} » attend {$attendu} choix, {$recu} reçu(s).");
+    }
+
+    public static function choixSurProduitSimple(int $produitId): self
+    {
+        return new self("Le produit (id: {$produitId}) n'est pas un menu : il ne prend pas de choix.");
+    }
 }
