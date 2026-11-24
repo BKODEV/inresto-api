@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Resources;
 
+use App\Services\MenuService;
 use App\Support\MediaUrl;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -37,6 +38,13 @@ class ProduitResource extends JsonResource
                     ? new FicheTechniqueResource($this->fichesTechniques->first())
                     : null
             ),
+            // Composition d'un menu, chargée par MenuService::chargerComposition().
+            'composition' => MenuSectionResource::collection($this->whenLoaded('sectionsMenu')),
+            'cout_menu' => $this->when(
+                $this->relationLoaded('sectionsMenu'),
+                fn (): array => app(MenuService::class)->coutEstime($this->resource)
+            ),
+            'nombre_sections' => $this->whenCounted('sectionsMenu'),
         ];
     }
 }

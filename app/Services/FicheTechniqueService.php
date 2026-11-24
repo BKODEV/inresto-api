@@ -9,6 +9,7 @@ use App\Exceptions\FicheTechniqueException;
 use App\Models\CatalogueFournisseur;
 use App\Models\FicheTechnique;
 use App\Models\MatierePremiere;
+use App\Models\Produit;
 use App\Models\SousRecette;
 use Illuminate\Support\Facades\DB;
 
@@ -155,6 +156,10 @@ class FicheTechniqueService
 
     private function construire(int $produitId, int $version, array $data, string $userId): FicheTechnique
     {
+        if (Produit::query()->whereKey($produitId)->value('est_menu')) {
+            throw FicheTechniqueException::ficheSurUnMenu($produitId);
+        }
+
         $fiche = new FicheTechnique(['produit_id' => $produitId]);
         $fiche->version = $version;
         $fiche->statut = StatutFicheTechnique::Active;

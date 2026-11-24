@@ -12,6 +12,7 @@ use App\Http\Requests\Produit\UpdateProduitRequest;
 use App\Http\Requests\Produit\UploadPhotoProduitRequest;
 use App\Http\Resources\ProduitResource;
 use App\Models\Produit;
+use App\Services\MenuService;
 use App\Services\ProduitService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -19,10 +20,14 @@ use Illuminate\Http\Request;
 
 class ProduitController extends Controller
 {
-    public function __construct(private readonly ProduitService $service) {}
+    public function __construct(
+        private readonly ProduitService $service,
+        private readonly MenuService $menus,
+    ) {}
 
     /**
-     * Liste les produits (filtres optionnels ?categorie_id et ?statut).
+     * Liste les produits (filtres optionnels ?categorie_id, ?statut et
+     * ?est_menu — les menus portent alors leur nombre de sections).
      */
     public function index(Request $request): JsonResponse
     {
@@ -37,6 +42,11 @@ class ProduitController extends Controller
             ->when(
                 $request->filled('statut'),
                 fn (Builder $query) => $query->where('statut', $request->string('statut'))
+            )
+            ->when(
+                $request->has('est_menu'),
+                fn (Builder $query) => $query->where('est_menu', $request->boolean('est_menu'))
+                    ->when($request->boolean('est_menu'), fn (Builder $menus) => $menus->withCount('sectionsMenu'))
             )
             ->orderByDesc('id')
             ->paginate($request->integer('per_page', 15));
@@ -87,6 +97,10 @@ class ProduitController extends Controller
                     'pointsCritiques',
                 ]),
         ]);
+
+        if ($produit->est_menu) {
+            $this->menus->chargerComposition($produit);
+        }
 
         return ApiResponse::success(
             new ProduitResource($produit),

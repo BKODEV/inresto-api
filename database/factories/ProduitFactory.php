@@ -24,6 +24,11 @@ class ProduitFactory extends Factory
         ];
     }
 
+    public function menu(): static
+    {
+        return $this->state(['est_menu' => true]);
+    }
+
     public function inactif(): static
     {
         return $this->state(['statut' => Statut::Inactif->value]);

@@ -55,6 +55,22 @@ class Produit extends Model
         return $this->hasMany(FicheTechnique::class);
     }
 
+    /**
+     * Composition, quand le produit est un menu.
+     */
+    public function sectionsMenu(): HasMany
+    {
+        return $this->hasMany(MenuSection::class)->orderBy('ordre')->orderBy('id');
+    }
+
+    /**
+     * Places de ce produit dans la composition des menus.
+     */
+    public function propositionsMenu(): HasMany
+    {
+        return $this->hasMany(MenuSectionProduit::class);
+    }
+
     public function cartesProduits(): HasMany
     {
         return $this->hasMany(CarteProduit::class);
@@ -73,6 +89,16 @@ class Produit extends Model
     {
         return $this->fichesTechniques()
             ->where('statut', StatutFicheTechnique::Active->value)
+            ->exists();
+    }
+
+    /**
+     * Vrai si ce produit est proposé dans au moins un menu (non supprimé).
+     */
+    public function estProposeDansUnMenu(): bool
+    {
+        return $this->propositionsMenu()
+            ->whereHas('section.menu')
             ->exists();
     }
 }

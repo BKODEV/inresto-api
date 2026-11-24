@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\InventaireController;
 use App\Http\Controllers\Api\JournalController;
 use App\Http\Controllers\Api\LigneCommandeFournisseurController;
 use App\Http\Controllers\Api\MatierePremiereController;
+use App\Http\Controllers\Api\MenuCompositionController;
 use App\Http\Controllers\Api\MouvementStockController;
 use App\Http\Controllers\Api\PaiementController;
 use App\Http\Controllers\Api\ParametreEtablissementController;
@@ -162,6 +163,9 @@ Route::middleware('auth:sanctum')->group(function () {
         ->name('produits.photo.upload');
     Route::delete('produits/{produit}/photo', [ProduitController::class, 'deletePhoto'])
         ->name('produits.photo.delete');
+    // Composition d'un menu (produit est_menu) : remplacée d'un bloc.
+    Route::put('produits/{produit}/composition', [MenuCompositionController::class, 'update'])
+        ->name('produits.composition.update');
     Route::apiResource('produits', ProduitController::class)
         ->parameters(['produits' => 'produit']);
     // Déclaré avant la ressource : composer une carte produit par produit est

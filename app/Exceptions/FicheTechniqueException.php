@@ -32,4 +32,9 @@ class FicheTechniqueException extends RuntimeException
     {
         return new self("Impossible de supprimer la fiche technique (id: {$ficheId}) : son produit figure dans au moins une carte active.", 409);
     }
+
+    public static function ficheSurUnMenu(int $produitId): self
+    {
+        return new self("Le produit (id: {$produitId}) est un menu : son coût vient des fiches des plats qui le composent, il n'a pas de fiche à lui.", 422);
+    }
 }

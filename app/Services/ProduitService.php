@@ -32,6 +32,10 @@ class ProduitService
      */
     public function modifier(Produit $produit, array $data): Produit
     {
+        if (array_key_exists('est_menu', $data) && (bool) $data['est_menu'] !== $produit->est_menu) {
+            $this->assertPeutChangerDeNature($produit, (bool) $data['est_menu']);
+        }
+
         $produit->update($data);
 
         return $produit->load('categorie');
@@ -46,6 +50,10 @@ class ProduitService
     {
         if ($produit->estReferenceeDansFicheActive()) {
             throw ProduitException::suppressionAvecFicheActive($produit->id);
+        }
+
+        if ($produit->estProposeDansUnMenu()) {
+            throw ProduitException::suppressionProposeDansUnMenu($produit->id);
         }
 
         $produit->delete();
@@ -84,6 +92,28 @@ class ProduitService
         $produit->save();
 
         return $produit->load('categorie');
+    }
+
+    /**
+     * Un plat devient menu ou l'inverse : refusé dès que ce changement
+     * rendrait incohérent ce qui existe déjà (fiche, composition, place dans
+     * un menu).
+     *
+     * @throws ProduitException
+     */
+    private function assertPeutChangerDeNature(Produit $produit, bool $devientMenu): void
+    {
+        if ($devientMenu && $produit->estReferenceeDansFicheActive()) {
+            throw ProduitException::menuAvecFicheActive($produit->id);
+        }
+
+        if ($devientMenu && $produit->estProposeDansUnMenu()) {
+            throw ProduitException::devenirMenuEnEtantPropose($produit->id);
+        }
+
+        if (! $devientMenu && $produit->sectionsMenu()->exists()) {
+            throw ProduitException::menuAvecComposition($produit->id);
+        }
     }
 
     /**
