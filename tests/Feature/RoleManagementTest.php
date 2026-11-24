@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 
 use function Pest\Laravel\deleteJson;
 use function Pest\Laravel\getJson;
@@ -106,4 +107,17 @@ it('permet de supprimer un rôle non système et inutilisé', function () {
 
     deleteJson("/api/roles/{$role->id}")->assertOk();
     expect(Role::where('name', 'jetable')->exists())->toBeFalse();
+});
+
+it('reflète dans /auth/me les permissions modifiées sur le rôle, sans reconnexion', function () {
+    $caissier = actingAsRole('caissier');
+    expect(getJson('/api/auth/me')->json('data.permissions'))->not->toContain('stock.view');
+
+    Role::findByName('caissier', 'api')->givePermissionTo('stock.view');
+
+    // Chaque requête réelle recharge l'utilisateur ; en test, actingAs garderait
+    // l'instance et ses rôles déjà chargés.
+    Sanctum::actingAs($caissier->fresh());
+
+    expect(getJson('/api/auth/me')->json('data.permissions'))->toContain('stock.view');
 });
