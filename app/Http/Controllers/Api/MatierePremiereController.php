@@ -6,10 +6,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\MatierePremiere\ChangerUniteMatiereRequest;
 use App\Http\Requests\MatierePremiere\StoreMatierePremiereRequest;
 use App\Http\Requests\MatierePremiere\UpdateMatierePremiereRequest;
 use App\Http\Resources\MatierePremiereResource;
 use App\Models\MatierePremiere;
+use App\Models\UniteDeMesure;
+use App\Services\ChangementUniteMatiereService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,6 +27,8 @@ class MatierePremiereController extends Controller
         $this->authorize('viewAny', MatierePremiere::class);
 
         $matieresPremieres = MatierePremiere::query()
+            ->select('matieres_premieres.*')
+            ->addSelect(ChangementUniteMatiereService::expressionUniteVerrouillee())
             ->with(['categorie', 'unite'])
             ->when(
                 $request->filled('libelle'),
@@ -73,6 +78,7 @@ class MatierePremiereController extends Controller
         $this->authorize('view', $matiere_premiere);
 
         $matiere_premiere->load(['categorie', 'unite']);
+        $matiere_premiere->unite_verrouillee = app(ChangementUniteMatiereService::class)->usages($matiere_premiere) !== [];
 
         return ApiResponse::success(
             new MatierePremiereResource($matiere_premiere),
@@ -87,11 +93,43 @@ class MatierePremiereController extends Controller
     {
         $matiere_premiere->update($request->validated());
         $matiere_premiere->load(['categorie', 'unite']);
+        $matiere_premiere->unite_verrouillee = app(ChangementUniteMatiereService::class)->usages($matiere_premiere) !== [];
 
         return ApiResponse::updated(
             new MatierePremiereResource($matiere_premiere),
             'Matière première mise à jour avec succès.'
         );
+    }
+
+    /**
+     * Ce que donnerait le changement d'unité (stock, PMP, fiches…), sans rien écrire.
+     */
+    public function apercuChangementUnite(ChangerUniteMatiereRequest $request, MatierePremiere $matiere_premiere, ChangementUniteMatiereService $service): JsonResponse
+    {
+        $apercu = $service->apercu(
+            $matiere_premiere,
+            UniteDeMesure::query()->findOrFail($request->integer('unite_de_mesure_id')),
+            (float) $request->input('facteur'),
+        );
+
+        return ApiResponse::success($apercu, 'Aperçu du changement d\'unité.');
+    }
+
+    /**
+     * Change l'unité de stockage en convertissant stock, PMP, fiches, sous-recettes,
+     * catalogue et inventaires en cours.
+     */
+    public function changerUnite(ChangerUniteMatiereRequest $request, MatierePremiere $matiere_premiere, ChangementUniteMatiereService $service): JsonResponse
+    {
+        $matiere = $service->changer(
+            $matiere_premiere,
+            UniteDeMesure::query()->findOrFail($request->integer('unite_de_mesure_id')),
+            (float) $request->input('facteur'),
+            $request->user()->id,
+        );
+        $matiere->unite_verrouillee = true;
+
+        return ApiResponse::updated(new MatierePremiereResource($matiere), 'Unité de la matière changée.');
     }
 
     /**

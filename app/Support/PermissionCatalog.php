@@ -54,6 +54,9 @@ final class PermissionCatalog
             ],
             'Cuisine & Stock' => [
                 ...self::crud('matiere-premiere', 'les matières premières'),
+                // Convertit stock, PMP, fiches et catalogue : distincte de la
+                // simple modification, à cause de son impact.
+                'matiere-premiere.changer_unite' => "Changer l'unité de stockage d'une matière déjà utilisée",
                 ...self::crud('sousrecette', 'les sous-recettes'),
                 ...self::crud('fichetechnique', 'les fiches techniques'),
                 ...self::crud('inventaire', 'les inventaires'),

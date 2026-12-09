@@ -23,6 +23,12 @@ class MatierePremiereResource extends JsonResource
             'gestion_peremption' => $this->gestion_peremption,
             // Le stock (stock_courant/pmp) est par site, exposé via la table `stocks`.
             'statut' => $this->statut->value,
+            // Déjà utilisée (stock, fiches, catalogue…) : l'unité ne change
+            // qu'avec un facteur de conversion. Absent quand non calculé.
+            'unite_verrouillee' => $this->when(
+                $this->resource->getAttribute('unite_verrouillee') !== null,
+                fn (): bool => (bool) $this->resource->getAttribute('unite_verrouillee'),
+            ),
             'categorie' => new CategorieMatierePremireResource($this->whenLoaded('categorie')),
             'unite' => new UniteDeMesureResource($this->whenLoaded('unite')),
             'created_at' => $this->created_at?->toIso8601String(),

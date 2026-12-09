@@ -38,4 +38,13 @@ class MatierePremierePolicy
     {
         return $user->can('matiere-premiere.delete');
     }
+
+    /**
+     * Changement d'unité avec conversion des données : permission dédiée, à
+     * cause de son impact sur le stock, les fiches et le catalogue.
+     */
+    public function changerUnite(User $user, MatierePremiere $_matierePremiere): bool
+    {
+        return $user->can('matiere-premiere.changer_unite');
+    }
 }

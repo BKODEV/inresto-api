@@ -2,6 +2,7 @@
 
 use App\Exceptions\AnnulationException;
 use App\Exceptions\CarteProduitException;
+use App\Exceptions\ChangementUniteException;
 use App\Exceptions\CommandeClientException;
 use App\Exceptions\CommandeFournisseurException;
 use App\Exceptions\FicheTechniqueException;
@@ -51,6 +52,10 @@ return Application::configure(basePath: dirname(__DIR__))
         });
 
         $exceptions->render(function (FicheTechniqueException $e) {
+            return ApiResponse::custom($e->status, 'error', $e->getMessage());
+        });
+
+        $exceptions->render(function (ChangementUniteException $e) {
             return ApiResponse::custom($e->status, 'error', $e->getMessage());
         });
 

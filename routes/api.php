@@ -109,6 +109,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('fournisseurs/{fournisseur}/catalogue', [CatalogueFournisseurController::class, 'sync'])
         ->name('fournisseurs.catalogue.sync');
 
+    Route::post('matieres-premieres/{matiere_premiere}/changement-unite/apercu', [MatierePremiereController::class, 'apercuChangementUnite'])
+        ->name('matieres-premieres.changement-unite.apercu');
+    Route::post('matieres-premieres/{matiere_premiere}/changement-unite', [MatierePremiereController::class, 'changerUnite'])
+        ->name('matieres-premieres.changement-unite');
     Route::apiResource('matieres-premieres', MatierePremiereController::class)
         ->parameters(['matieres-premieres' => 'matiere_premiere']);
 
