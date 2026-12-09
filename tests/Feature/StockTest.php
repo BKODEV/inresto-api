@@ -125,3 +125,21 @@ it('ne retourne que les lignes sous seuil avec ?sous_seuil=1', function () {
     expect($data['stocks'])->toHaveCount(1)
         ->and($data['stocks'][0]['matiere_premiere_id'])->toBe($sousSeuil->id);
 });
+
+it('donne le total valorisé de tout le stock du site, pas de la seule page', function () {
+    $user = actingAsStockUser(['stock.view']);
+    $site = Site::factory()->create();
+    $autreSite = Site::factory()->create();
+    rattacherAuxSites($user, $site, $autreSite);
+
+    foreach ([[2, 100], [3, 50], [1, 1000]] as [$quantite, $pmp]) {
+        Stock::factory()->create(['site_id' => $site->id, 'stock_courant' => $quantite, 'pmp' => $pmp]);
+    }
+    Stock::factory()->create(['site_id' => $autreSite->id, 'stock_courant' => 9, 'pmp' => 9]);
+
+    getJson("/api/stock?site_id={$site->id}&per_page=2")
+        ->assertOk()
+        ->assertJsonCount(2, 'data.stocks')
+        ->assertJsonPath('data.pagination.derniere_page', 2)
+        ->assertJsonPath('data.total_valorise', 1350);
+});

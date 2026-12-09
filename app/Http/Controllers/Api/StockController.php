@@ -13,6 +13,7 @@ use App\Support\SitePerimetre;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Lecture opérationnelle du stock par site (photo instantanée : quantité
@@ -39,7 +40,7 @@ class StockController extends Controller
             $request->filled('site_id') ? $request->integer('site_id') : null,
         );
 
-        $stocks = Stock::query()
+        $query = Stock::query()
             // `matiere` est indispensable : la resource lit le seuil d'alerte
             // pour chaque ligne (sinon une requête par ligne).
             ->with(['matiere.unite', 'site'])
@@ -60,17 +61,18 @@ class StockController extends Controller
                 MatierePremiere::query()
                     ->select('libelle')
                     ->whereColumn('matieres_premieres.id', 'stocks.matiere_premiere_id')
-            )
-            ->paginate($request->integer('per_page', 50));
+            );
+
+        // Valeur de TOUT le stock filtré, pas de la seule page : l'écran affiche
+        // un « Total valorisé » qui doit rejoindre celui du reporting.
+        $totalValorise = (float) (clone $query)->reorder()->sum(DB::raw('stocks.stock_courant * stocks.pmp'));
+
+        $stocks = $query->paginate($request->integer('per_page', 50));
 
         return ApiResponse::success([
             'stocks' => StockResource::collection($stocks->items()),
-            // Valeur totale de la page courante uniquement (le total global du
-            // parc relève du reporting, pas de cet écran opérationnel).
-            'total_valorise' => round(
-                collect($stocks->items())->sum(fn (Stock $stock): float => $stock->valeur()),
-                2,
-            ),
+            // Valeur de l'ensemble du stock filtré (toutes pages confondues).
+            'total_valorise' => round($totalValorise, 2),
             'pagination' => [
                 'total' => $stocks->total(),
                 'par_page' => $stocks->perPage(),
