@@ -141,5 +141,7 @@ it('donne le total valorisé de tout le stock du site, pas de la seule page', fu
         ->assertOk()
         ->assertJsonCount(2, 'data.stocks')
         ->assertJsonPath('data.pagination.derniere_page', 2)
-        ->assertJsonPath('data.total_valorise', 1350);
+        ->assertJsonPath('data.total_valorise', 1350)
+        // La catégorie de la matière sert au filtre de l'écran.
+        ->assertJsonStructure(['data' => ['stocks' => [['matiere_premiere' => ['categorie' => ['libelle']]]]]]);
 });

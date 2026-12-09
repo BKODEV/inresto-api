@@ -43,7 +43,7 @@ class StockController extends Controller
         $query = Stock::query()
             // `matiere` est indispensable : la resource lit le seuil d'alerte
             // pour chaque ligne (sinon une requête par ligne).
-            ->with(['matiere.unite', 'site'])
+            ->with(['matiere.unite', 'matiere.categorie', 'site'])
             ->when(
                 $sites !== null,
                 fn (Builder $query) => $query->whereIn('site_id', $sites)
