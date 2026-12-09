@@ -47,6 +47,7 @@ class StockService
      * @param  MouvementType  $type  Mouvement de sens « entrée » (ex. EntreeReception).
      * @param  string|null  $userId  Auteur — uuid (null si automatique).
      * @param  Model|null  $reference  Origine polymorphe (réception...).
+     * @param  string|null  $note  Libellé libre porté par le mouvement (ex. stock d'ouverture).
      *
      * @throws StockException
      */
@@ -58,6 +59,7 @@ class StockService
         MouvementType $type,
         ?string $userId,
         ?Model $reference = null,
+        ?string $note = null,
     ): MouvementStock {
         if ($quantite <= 0) {
             throw StockException::quantiteInvalide($quantite);
@@ -71,7 +73,7 @@ class StockService
             throw StockException::typeIncoherent(MouvementType::EntreeReception, $type);
         }
 
-        return DB::transaction(function () use ($matierePremiereId, $siteId, $quantite, $prixUnitaireReel, $type, $userId, $reference): MouvementStock {
+        return DB::transaction(function () use ($matierePremiereId, $siteId, $quantite, $prixUnitaireReel, $type, $userId, $reference, $note): MouvementStock {
             $stock = $this->verrouiller($matierePremiereId, $siteId);
 
             $stockAvant = (float) $stock->stock_courant;
@@ -88,6 +90,7 @@ class StockService
                 pmpAuMoment: $prixUnitaireReel,
                 userId: $userId,
                 reference: $reference,
+                note: $note,
             );
 
             $stock->stock_courant = $stockAvant + $quantite;
@@ -258,6 +261,7 @@ class StockService
         float $pmpAuMoment,
         ?string $userId,
         ?Model $reference,
+        ?string $note = null,
     ): MouvementStock {
         $mouvement = new MouvementStock([
             'matiere_premiere_id' => $stock->matiere_premiere_id,
@@ -266,6 +270,7 @@ class StockService
             'type' => $type,
             'quantite' => $quantite,
             'pmp_au_moment' => $pmpAuMoment,
+            'note' => $note,
         ]);
 
         if ($reference !== null) {

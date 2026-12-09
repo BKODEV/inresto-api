@@ -187,6 +187,17 @@ jobs:
             sudo rm -rf $TEMP_DIR
           "
 
+      # Imports de données ponctuels : chaque commande est idempotente (elle ne
+      # s'applique qu'une fois) et tourne une fois l'API remise en ligne, sans
+      # faire échouer le déploiement : un refus est signalé en avertissement.
+      - name: Imports ponctuels
+        run: |
+          $SSH $SSH_USER@$SSH_HOST "
+            cd $DEPLOY_PATH
+            sudo -u www-data php artisan inresto:stock-ouverture-marcory --no-interaction \
+              || echo '::warning::Stock d ouverture Marcory non enregistré : voir le journal ci-dessus.'
+          "
+
       - name: Nettoyage
         if: always()
         run: rm -f private_key .env.production
