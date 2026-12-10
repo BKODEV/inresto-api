@@ -34,7 +34,7 @@ class ReceptionController extends Controller
         );
 
         $receptions = Reception::query()
-            ->with(['commande', 'site'])
+            ->with(['commande.fournisseur', 'site'])
             ->when(
                 $request->filled('commande_fournisseur_id'),
                 fn (Builder $query) => $query->where('commande_fournisseur_id', $request->integer('commande_fournisseur_id'))

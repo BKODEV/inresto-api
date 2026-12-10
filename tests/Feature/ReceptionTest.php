@@ -24,6 +24,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Permission;
 
+use function Pest\Laravel\getJson;
 use function Pest\Laravel\postJson;
 
 uses(RefreshDatabase::class);
@@ -589,4 +590,19 @@ it('refuse au service un article en doublon, sans toucher au stock', function ()
 
     expect(Stock::where('matiere_premiere_id', $matiere->id)->count())->toBe(0)
         ->and(Depense::count())->toBe(0);
+});
+
+it('liste les réceptions avec le fournisseur de leur commande (filtre de l\'écran)', function () {
+    $user = actingAsReceptionUser(['reception.view']);
+    $site = Site::factory()->create();
+    rattacherAuxSites($user, $site);
+    $fournisseur = Fournisseur::factory()->create(['nom' => 'Boucherie du Plateau']);
+    Reception::factory()->create([
+        'site_id' => $site->id,
+        'commande_fournisseur_id' => CommandeFournisseur::factory()->create(['fournisseur_id' => $fournisseur->id])->id,
+    ]);
+
+    getJson("/api/receptions?site_id={$site->id}")
+        ->assertOk()
+        ->assertJsonPath('data.receptions.0.commande.fournisseur.nom', 'Boucherie du Plateau');
 });
