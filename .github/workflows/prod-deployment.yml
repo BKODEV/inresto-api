@@ -196,6 +196,8 @@ jobs:
             cd $DEPLOY_PATH
             sudo -u www-data php artisan inresto:stock-ouverture-marcory --no-interaction \
               || echo '::warning::Stock d ouverture Marcory non enregistré : voir le journal ci-dessus.'
+            sudo -u www-data php artisan inresto:ventes-differees:importer --no-interaction \
+              || echo '::warning::Ventes différées non importées : voir le journal ci-dessus.'
           "
 
       - name: Nettoyage
