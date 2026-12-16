@@ -27,6 +27,7 @@ class UpdateModeDePaiementRequest extends FormRequest
             // fermeture ? Seuls les modes marqués entrent dans le théorique de
             // la session.
             'compte_en_caisse' => ['sometimes', 'boolean'],
+            'exige_appartement' => ['sometimes', 'boolean'],
             // Ordre des boutons à la caisse, et départage entre plusieurs modes
             // en tiroir pour la présélection. Absent ou <= 0 = placé en fin.
             'ordre' => ['sometimes', 'integer', 'min:0'],

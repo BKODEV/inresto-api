@@ -86,6 +86,9 @@
     @if ($commande->table)
         <div>Table : {{ $commande->table_numero ?? $commande->table->numero }}</div>
     @endif
+    @if ($commande->appartement_nom)
+        <div class="total">Appartement : {{ $commande->appartement_nom }}</div>
+    @endif
     @if ($commande->user)
         <div>Serveur : {{ trim($commande->user->prenom.' '.$commande->user->nom) }}</div>
     @endif
@@ -163,6 +166,14 @@
             @endif
         @endunless
     </table>
+
+    {{-- Repas imputé au séjour : la signature du client est la pièce que la
+         réception lui présentera avec sa facture d'hébergement. --}}
+    @if ($commande->appartement_nom)
+        <div class="sep"></div>
+        <div>Signature client :</div>
+        <div style="height: 14mm"></div>
+    @endif
 
     <div class="sep"></div>
     {{-- On ne remercie pas d'une visite qu'on n'a pas encore réglée. --}}

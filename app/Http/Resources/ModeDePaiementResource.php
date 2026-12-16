@@ -19,6 +19,8 @@ class ModeDePaiementResource extends JsonResource
             'libelle' => $this->libelle,
             /** Cet argent finit-il dans le tiroir qu'on compte à la fermeture ? */
             'compte_en_caisse' => $this->compte_en_caisse,
+            /** Le paiement par ce mode exige-t-il l'appartement du client ? */
+            'exige_appartement' => $this->exige_appartement,
             'ordre' => $this->ordre,
             'statut' => $this->statut->value,
             'created_at' => $this->created_at?->toIso8601String(),

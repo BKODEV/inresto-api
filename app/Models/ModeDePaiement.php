@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Model;
  * fermeture. C'est lui qui rend l'écart de session interprétable : sans cette
  * distinction, un virement gonflait le théorique et creusait un manquant
  * fictif. Voir {@see SessionCaisse::montantEnCaisse()}.
+ *
+ * `exige_appartement` impose de dire quel séjour facturer : un règlement
+ * « compris dans l'hébergement » sans appartement n'est pas rapprochable.
  */
 class ModeDePaiement extends Model
 {
@@ -27,6 +30,7 @@ class ModeDePaiement extends Model
     protected $fillable = [
         'libelle',
         'compte_en_caisse',
+        'exige_appartement',
         'ordre',
         'statut',
     ];
@@ -38,6 +42,7 @@ class ModeDePaiement extends Model
      */
     protected $attributes = [
         'compte_en_caisse' => true,
+        'exige_appartement' => false,
         'ordre' => 0,
         // Le défaut vivait uniquement en base : l'instance renvoyée par une
         // création sans `statut` avait donc `null` en mémoire, et la resource
@@ -47,6 +52,7 @@ class ModeDePaiement extends Model
 
     protected $casts = [
         'compte_en_caisse' => 'boolean',
+        'exige_appartement' => 'boolean',
         'ordre' => 'integer',
         'statut' => Statut::class,
     ];

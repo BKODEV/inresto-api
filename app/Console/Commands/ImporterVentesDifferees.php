@@ -756,7 +756,10 @@ class ImporterVentesDifferees extends Command
     {
         return ModeDePaiement::query()->firstOrCreate(
             ['libelle' => $libelle],
-            ['compte_en_caisse' => $enCaisse, 'ordre' => (int) ModeDePaiement::query()->max('ordre') + 1],
+            [
+                'compte_en_caisse' => $enCaisse,
+                'exige_appartement' => $libelle === self::MODE_HEBERGEMENT,
+                'ordre' => (int) ModeDePaiement::query()->max('ordre') + 1],
         );
     }
 

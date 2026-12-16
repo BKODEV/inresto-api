@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Requests\Paiement;
 
 use App\Enums\Statut;
+use App\Models\CommandeClient;
 use App\Models\ModeDePaiement;
 use App\Models\Paiement;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -50,6 +51,15 @@ class StorePaiementRequest extends FormRequest
                 'gte:montant',
             ],
             'reference_externe' => ['nullable', 'string', 'max:255'],
+            // Le séjour à facturer quand le restaurant n'encaisse rien (repas
+            // compris dans l'hébergement). Inutile si la note le porte déjà :
+            // on ne fait pas ressaisir ce que le serveur a noté à la commande.
+            'appartement' => [
+                Rule::requiredIf(fn (): bool => $this->modeExigeAppartement() && ! $this->noteAUnAppartement()),
+                'nullable',
+                'string',
+                'max:255',
+            ],
         ];
     }
 
@@ -78,6 +88,7 @@ class StorePaiementRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'appartement.required' => "L'appartement du client est obligatoire pour un règlement par l'hébergement.",
             'montant_recu.required' => 'Les espèces tendues par le client sont obligatoires pour ce mode de paiement.',
         ];
     }
@@ -100,5 +111,26 @@ class StorePaiementRequest extends FormRequest
         return (bool) ModeDePaiement::query()
             ->whereKey((int) $id)
             ->value('compte_en_caisse');
+    }
+
+    private function modeExigeAppartement(): bool
+    {
+        $id = $this->input('mode_de_paiement_id');
+
+        if (! is_numeric($id)) {
+            return false;
+        }
+
+        return (bool) ModeDePaiement::query()
+            ->whereKey((int) $id)
+            ->value('exige_appartement');
+    }
+
+    private function noteAUnAppartement(): bool
+    {
+        $commande = $this->route('commande');
+
+        return $commande instanceof CommandeClient
+            && trim((string) $commande->appartement_nom) !== '';
     }
 }

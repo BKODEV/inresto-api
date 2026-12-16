@@ -250,6 +250,8 @@ Route::middleware('auth:sanctum')->group(function () {
         ->name('commandes-client.annuler-pret');
     Route::post('commandes-client/{commande}/servir', [CommandeClientController::class, 'servir'])
         ->name('commandes-client.servir');
+    Route::put('commandes-client/{commande}/appartement', [CommandeClientController::class, 'definirAppartement'])
+        ->name('commandes-client.appartement');
     Route::post('commandes-client/{commande}/encaisser', [CommandeClientController::class, 'encaisser'])
         ->name('commandes-client.encaisser');
     // Bons de cuisine : en lecture seule, ils naissent de l'envoi et de l'annulation.

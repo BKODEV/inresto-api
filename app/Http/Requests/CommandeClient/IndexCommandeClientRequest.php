@@ -36,6 +36,14 @@ class IndexCommandeClientRequest extends FormRequest
             'point_de_vente_id' => ['sometimes', 'integer', 'exists:points_de_vente,id'],
             'table_id' => ['sometimes', 'integer', 'exists:tables_salle,id'],
             'session_caisse_id' => ['sometimes', 'integer', 'exists:sessions_caisse,id'],
+            // Notes réglées (au moins en partie) par ce mode : le point des
+            // repas imputés à l'hébergement, à rapprocher avec la réception.
+            'mode_de_paiement_id' => [
+                'sometimes',
+                'integer',
+                'exists:modes_de_paiement,id',
+                Rule::prohibitedIf(fn (): bool => $this->user()->cannot('viewAny', Paiement::class)),
+            ],
             'statut' => ['sometimes', 'array', 'min:1'],
             'statut.*' => [Rule::enum(StatutCommandeClient::class)],
             // `date_heure` est un timestamp : les bornes sont élargies à la

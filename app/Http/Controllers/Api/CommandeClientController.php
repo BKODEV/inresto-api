@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api;
 use App\Enums\Statut;
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\CommandeClient\DefinirAppartementRequest;
 use App\Http\Requests\CommandeClient\EnvoyerEnCuisineRequest;
 use App\Http\Requests\CommandeClient\IndexCommandeClientRequest;
 use App\Http\Requests\CommandeClient\PretRequest;
@@ -51,7 +52,7 @@ class CommandeClientController extends Controller
      * lignes et produits compris — toutes les vingt secondes, pour n'en garder
      * que les quelques commandes vivantes.
      *
-     * Filtres : `point_de_vente_id`, `table_id`, `session_caisse_id`,
+     * Filtres : `point_de_vente_id`, `table_id`, `session_caisse_id`, `mode_de_paiement_id`,
      * `statut[]`, et une plage `date_debut`/`date_fin`.
      *
      * Le périmètre de site s'applique via la table, seul chemin entre une
@@ -91,6 +92,13 @@ class CommandeClientController extends Controller
             ->when(
                 isset($filtres['session_caisse_id']),
                 fn (Builder $query) => $query->where('session_caisse_id', $filtres['session_caisse_id'])
+            )
+            ->when(
+                isset($filtres['mode_de_paiement_id']),
+                fn (Builder $query) => $query->whereHas(
+                    'paiements',
+                    fn (Builder $paiement) => $paiement->where('mode_de_paiement_id', $filtres['mode_de_paiement_id'])
+                )
             )
             ->when(
                 isset($filtres['statut']),
@@ -233,6 +241,19 @@ class CommandeClientController extends Controller
         return ApiResponse::updated(
             new CommandeClientResource($commande),
             'Commande servie.'
+        );
+    }
+
+    /**
+     * Note ou corrige l'appartement du client (repas imputé à l'hébergement).
+     */
+    public function definirAppartement(DefinirAppartementRequest $request, CommandeClient $commande): JsonResponse
+    {
+        $commande = $this->service->definirAppartement($commande, $request->validated()['appartement']);
+
+        return ApiResponse::updated(
+            new CommandeClientResource($commande->load(self::RELATIONS)),
+            'Appartement enregistré.'
         );
     }
 

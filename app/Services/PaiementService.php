@@ -16,7 +16,7 @@ use App\Models\Paiement;
 class PaiementService
 {
     /**
-     * @param  array{mode_de_paiement_id: int, montant: float|string, pourboire?: float|string|null, montant_recu?: float|string|null, reference_externe?: string|null}  $data
+     * @param  array{mode_de_paiement_id: int, montant: float|string, pourboire?: float|string|null, montant_recu?: float|string|null, reference_externe?: string|null, appartement?: string|null}  $data
      *
      * @throws PaiementException
      */
@@ -28,6 +28,14 @@ class PaiementService
 
         if (! $commande->estServie()) {
             throw PaiementException::commandeNonServie($commande->id);
+        }
+
+        // Saisi au moment de régler par l'hébergement : la note le garde, pour
+        // l'addition, le reçu et le rapprochement avec la réception.
+        $appartement = trim((string) ($data['appartement'] ?? ''));
+        if ($appartement !== '') {
+            $commande->appartement_nom = $appartement;
+            $commande->save();
         }
 
         $paiement = $commande->paiements()->make([

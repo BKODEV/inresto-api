@@ -543,6 +543,23 @@ class CommandeClientService
      *
      * @throws CommandeClientException
      */
+    /**
+     * Note l'appartement du client sur une note encore ouverte. Une chaîne
+     * vide l'efface. Texte libre en attendant la liaison avec l'hébergement.
+     *
+     * @throws CommandeClientException
+     */
+    public function definirAppartement(CommandeClient $commande, ?string $appartement): CommandeClient
+    {
+        $this->assertNoteModifiable($commande);
+
+        $appartement = trim((string) $appartement);
+        $commande->appartement_nom = $appartement === '' ? null : $appartement;
+        $commande->save();
+
+        return $commande;
+    }
+
     private function assertNoteModifiable(CommandeClient $commande): void
     {
         if ($commande->estEncaissee() || $commande->statut === StatutCommandeClient::Annulee) {
