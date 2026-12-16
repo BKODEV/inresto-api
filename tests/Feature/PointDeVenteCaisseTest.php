@@ -70,6 +70,39 @@ it('retourne le détail d\'un PDV avec ses caisses', function () {
         ->assertJsonPath('data.caisses.0.sessions_count', 0);
 });
 
+// ── Liste des PDV : donnée de référence des écrans de service ─────────────────
+
+it('liste les PDV de son périmètre à un utilisateur sans permission de paramétrage', function () {
+    $monSite = Site::factory()->create();
+    $autreSite = Site::factory()->create();
+    $monPdv = PointDeVente::factory()->create(['site_id' => $monSite->id]);
+    PointDeVente::factory()->create(['site_id' => $autreSite->id]);
+
+    // Un serveur : il ouvre le plan de tables, pas les paramètres.
+    $user = actingAsPdvUser(['table.view']);
+    $user->sites()->attach($monSite->id);
+
+    getJson('/api/points-de-vente')
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $monPdv->id);
+});
+
+it('ne liste aucun PDV à un utilisateur sans site', function () {
+    PointDeVente::factory()->create();
+    actingAsPdvUser(['point-de-vente.view']);
+
+    getJson('/api/points-de-vente')->assertOk()->assertJsonCount(0, 'data');
+});
+
+it('garde la fiche d\'un PDV derrière la permission de paramétrage', function () {
+    $pdv = PointDeVente::factory()->create();
+    $user = actingAsPdvUser(['table.view']);
+    $user->sites()->attach($pdv->site_id);
+
+    getJson("/api/points-de-vente/{$pdv->id}")->assertForbidden();
+});
+
 // ── Suppression de caisse gardée ──────────────────────────────────────────────
 
 it('supprime une caisse sans historique', function () {

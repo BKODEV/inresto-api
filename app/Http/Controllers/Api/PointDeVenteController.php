@@ -10,20 +10,34 @@ use App\Http\Requests\PointDeVente\StorePointDeVenteRequest;
 use App\Http\Requests\PointDeVente\UpdatePointDeVenteRequest;
 use App\Http\Resources\PointDeVenteResource;
 use App\Models\PointDeVente;
+use App\Support\SitePerimetre;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class PointDeVenteController extends Controller
 {
     /**
-     * Liste tous les points de vente.
+     * Liste les points de vente du périmètre de l'utilisateur.
+     *
+     * Ouverte à tout utilisateur connecté : plan de tables, commandes,
+     * encaissement, KDS et pass ne fonctionnent qu'une fois un point de vente
+     * choisi. La réserver à `point-de-vente.view` (une permission de
+     * paramétrage) laissait serveurs, caissiers et cuisiniers devant
+     * « aucun point de vente dans ce site ». Bornée au périmètre en contrepartie.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         $this->authorize('viewAny', PointDeVente::class);
 
+        $sites = SitePerimetre::autorises($request->user());
+
         return ApiResponse::success(
-            PointDeVenteResource::collection(PointDeVente::all()),
+            PointDeVenteResource::collection(
+                PointDeVente::query()
+                    ->when($sites !== null, fn ($query) => $query->whereIn('site_id', $sites))
+                    ->get()
+            ),
             'Points de vente récupérés.'
         );
     }

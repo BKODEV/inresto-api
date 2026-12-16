@@ -18,9 +18,15 @@ class PointDeVentePolicy
         return null;
     }
 
-    public function viewAny(User $user): bool
+    /**
+     * La liste est une donnée de référence dont dépendent tous les écrans de
+     * service : tout utilisateur connecté la lit, bornée à son périmètre de
+     * sites par le contrôleur. La fiche détaillée (caisses, sessions) reste
+     * gardée par `point-de-vente.view`.
+     */
+    public function viewAny(User $_user): bool
     {
-        return $user->can('point-de-vente.view');
+        return true;
     }
 
     public function view(User $user, PointDeVente $_pointDeVente): bool
