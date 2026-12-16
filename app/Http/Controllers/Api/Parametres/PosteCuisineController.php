@@ -29,12 +29,16 @@ class PosteCuisineController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $this->authorize('viewAny', PosteCuisine::class);
+        // Pas d'authorize : KDS et pass filtrent leur écran par poste, et le
+        // caissier qui les ouvre n'a pas `poste_cuisine.view`. La composition
+        // de la brigade (membres), elle, reste réservée à cette permission.
+        $voitLaBrigade = $request->user()->can('viewAny', PosteCuisine::class);
 
         $sites = SitePerimetre::resoudre($request->user(), null);
 
         $postes = PosteCuisine::query()
-            ->with(['categories', 'membres', 'pointDeVente'])
+            ->with(['categories', 'pointDeVente'])
+            ->when($voitLaBrigade, fn (Builder $query) => $query->with('membres'))
             ->when(
                 $sites !== null,
                 fn (Builder $query) => $query->whereHas(

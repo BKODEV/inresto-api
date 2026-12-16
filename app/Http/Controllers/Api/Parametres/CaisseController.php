@@ -10,16 +10,36 @@ use App\Http\Requests\Caisse\StoreCaisseRequest;
 use App\Http\Requests\Caisse\UpdateCaisseRequest;
 use App\Http\Resources\CaisseResource;
 use App\Models\Caisse;
+use App\Support\SitePerimetre;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class CaisseController extends Controller
 {
-    public function index(): JsonResponse
+    /**
+     * Caisses du périmètre de l'utilisateur. Ouverte à tous : sans elle, un
+     * caissier ne peut pas ouvrir de session (cf. CaissePolicy::viewAny).
+     */
+    public function index(Request $request): JsonResponse
     {
         $this->authorize('viewAny', Caisse::class);
 
+        $sites = SitePerimetre::autorises($request->user());
+
         return ApiResponse::success(
-            CaisseResource::collection(Caisse::with('pointDeVente')->get()),
+            CaisseResource::collection(
+                Caisse::query()
+                    ->with('pointDeVente')
+                    ->when(
+                        $sites !== null,
+                        fn (Builder $query) => $query->whereHas(
+                            'pointDeVente',
+                            fn (Builder $pdv) => $pdv->whereIn('site_id', $sites)
+                        )
+                    )
+                    ->get()
+            ),
             'Caisses récupérées.'
         );
     }

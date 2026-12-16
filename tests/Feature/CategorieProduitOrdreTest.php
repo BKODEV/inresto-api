@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Permission;
 
+use function Pest\Laravel\getJson;
 use function Pest\Laravel\patchJson;
 use function Pest\Laravel\postJson;
 
@@ -62,4 +63,11 @@ it('réinsère une catégorie et décale ses voisines quand on change son ordre'
 
     expect($premiere->fresh()->ordre)->toBe(2);
     expect($seconde->fresh()->ordre)->toBe(1);
+});
+
+it('liste les catégories à un utilisateur sans la permission de paramétrage', function () {
+    CategorieProduit::factory()->create();
+    actingAsCategorieUser([]);
+
+    getJson('/api/parametres/categories-produit')->assertOk()->assertJsonCount(1, 'data');
 });

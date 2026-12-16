@@ -30,7 +30,11 @@ return [
 
     'exposed_headers' => [],
 
-    'max_age' => 0,
+    // Le navigateur garde la réponse de la requête de contrôle (OPTIONS) au
+    // lieu de la rejouer avant CHAQUE appel : sur la 4G d'une tablette, c'est
+    // un aller-retour de moins, donc une occasion de moins de tomber sur une
+    // connexion morte (« Failed to fetch »).
+    'max_age' => (int) env('CORS_MAX_AGE', 7200),
 
     'supports_credentials' => false,
 

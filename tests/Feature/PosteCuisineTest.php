@@ -161,6 +161,22 @@ it('n\'expose que les postes du périmètre de l\'utilisateur', function () {
         ->assertJsonCount(1, 'data');
 });
 
+/**
+ * KDS et pass filtrent par poste : le caissier qui les ouvre doit lire la
+ * liste. La composition de la brigade, elle, ne le regarde pas.
+ */
+it('liste les postes sans leurs membres à qui n\'a pas la permission des postes', function () {
+    $site = Site::factory()->create();
+    $pdv = PointDeVente::factory()->create(['site_id' => $site->id]);
+    PosteCuisine::factory()->create(['point_de_vente_id' => $pdv->id]);
+    actingAsChef($site, ['commande_client.view']);
+
+    getJson('/api/parametres/postes-cuisine')
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonMissingPath('data.0.membres');
+});
+
 it('refuse la création sans permission', function () {
     $site = Site::factory()->create();
     $pdv = PointDeVente::factory()->create(['site_id' => $site->id]);

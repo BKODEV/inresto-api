@@ -118,8 +118,13 @@ it('refuse la création sans la permission', function () {
         ->assertForbidden();
 });
 
-it('refuse la lecture sans la permission', function () {
+/**
+ * Donnée de référence : le serveur règle depuis la fiche de note sans détenir
+ * `mode-de-paiement.view`, permission de paramétrage. Seule l'écriture est gardée.
+ */
+it('liste les modes à un utilisateur sans la permission de paramétrage', function () {
+    ModeDePaiement::factory()->create(['libelle' => 'Espèces']);
     actingAsModePaiementUser([]);
 
-    getJson('/api/parametres/modes-de-paiement')->assertForbidden();
+    getJson('/api/parametres/modes-de-paiement')->assertOk()->assertJsonCount(1, 'data');
 });

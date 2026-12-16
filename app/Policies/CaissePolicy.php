@@ -14,9 +14,13 @@ class CaissePolicy
         return $user->isSuperAdmin() ? true : null;
     }
 
-    public function viewAny(User $user): bool
+    /**
+     * Donnée de référence des écrans de service (ouverture de session, ventes, pourboires — le caissier n'a pas `caisse.view`, permission de paramétrage ; la liste est bornée au périmètre par le contrôleur) : tout
+     * utilisateur connecté la lit. Les écritures gardent leurs permissions.
+     */
+    public function viewAny(User $_user): bool
     {
-        return $user->can('caisse.view');
+        return true;
     }
 
     public function view(User $user, Caisse $_caisse): bool

@@ -207,3 +207,22 @@ it('laisse le super-admin passer la frontière, ici comme ailleurs', function ()
     getJson("/api/caisses/{$caisse->id}/versements")->assertOk();
     getJson('/api/sessions-caisse')->assertOk()->assertJsonCount(1, 'data.sessions');
 });
+
+/**
+ * L'écran d'ouverture de session charge la liste des caisses : la réserver à
+ * `caisse.view` (paramétrage) laissait le caissier devant « aucune caisse ».
+ */
+it('liste au caissier les caisses de son site, et seulement elles', function () {
+    $site = Site::factory()->create();
+    $sienne = Caisse::factory()->create([
+        'point_de_vente_id' => PointDeVente::factory()->create(['site_id' => $site->id])->id,
+    ]);
+    caisseAilleurs();
+
+    actingAsCaissierBorne(['session_caisse.create', 'session_caisse.view'], [$site->id]);
+
+    getJson('/api/parametres/caisses')
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.id', $sienne->id);
+});

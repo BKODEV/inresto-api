@@ -14,9 +14,13 @@ class CategorieProduitPolicy
         return $user->isSuperAdmin() ? true : null;
     }
 
-    public function viewAny(User $user): bool
+    /**
+     * Donnée de référence des écrans de service (menus, cartes) : tout
+     * utilisateur connecté la lit. Les écritures gardent leurs permissions.
+     */
+    public function viewAny(User $_user): bool
     {
-        return $user->can('categorie-produit.view');
+        return true;
     }
 
     public function view(User $user, CategorieProduit $_categorieProduit): bool
