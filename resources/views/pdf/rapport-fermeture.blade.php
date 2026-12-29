@@ -84,6 +84,27 @@
             <td>CHIFFRE D'AFFAIRES</td>
             <td class="num">{{ Devise::formater($rapport['chiffre_affaires'], $devise) }}</td>
         </tr>
+        @php($service = $rapport['ventes_du_service'])
+        @if ($service['reportees'] > 0 || $service['reprises'] > 0)
+            {{-- Le chiffre d'affaires ne compte que les notes soldées : on dit
+                 ici ce qui a réellement été vendu pendant le service. --}}
+            @if ($service['reportees'] > 0)
+                <tr>
+                    <td>+ Vendu, non soldé (reporté)</td>
+                    <td class="num">{{ Devise::formater($service['reportees'], $devise) }}</td>
+                </tr>
+            @endif
+            @if ($service['reprises'] > 0)
+                <tr>
+                    <td>− Vendu avant, soldé ici</td>
+                    <td class="num">{{ Devise::formater($service['reprises'], $devise) }}</td>
+                </tr>
+            @endif
+            <tr class="total">
+                <td>VENDU PENDANT CE SERVICE</td>
+                <td class="num">{{ Devise::formater($service['total'], $devise) }}</td>
+            </tr>
+        @endif
     </table>
 
     @if ($session->motif_forcage)
@@ -210,6 +231,20 @@
                 <td><strong>Total reporté</strong></td>
                 <td class="num"><strong>{{ Devise::formater((float) $impayesReportes->sum('montant'), $devise) }}</strong></td>
             </tr>
+        </table>
+        <div class="sep"></div>
+    @endif
+
+    @if (! empty($rapport['paiements_sans_vente']))
+        {{-- Compté dans la caisse sans vente soldée en face : à éclaircir. --}}
+        <div class="section">PAIEMENTS SANS VENTE</div>
+        <table>
+            @foreach ($rapport['paiements_sans_vente'] as $ligne)
+                <tr>
+                    <td>Note #{{ $ligne['commande_id'] }} <span class="muted">({{ $ligne['raison'] }})</span></td>
+                    <td class="num">{{ Devise::formater($ligne['montant'], $devise) }}</td>
+                </tr>
+            @endforeach
         </table>
         <div class="sep"></div>
     @endif

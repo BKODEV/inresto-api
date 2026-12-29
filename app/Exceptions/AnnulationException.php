@@ -28,6 +28,11 @@ class AnnulationException extends RuntimeException
         return new self("La commande (id: {$commandeId}) n'est annulable que tant qu'elle est ouverte ou envoyée en cuisine.", 409);
     }
 
+    public static function payeeDansUneCaisseFermee(int $commandeId): self
+    {
+        return new self("La commande (id: {$commandeId}) a été payée dans une caisse déjà fermée. Marquez-la servie, puis utilisez « Annuler la vente ».", 409);
+    }
+
     public static function platDeMenuAuBrouillon(int $ligneId): self
     {
         return new self("Le plat (ligne {$ligneId}) fait partie d'un menu qui n'est pas encore parti en cuisine : retirez le menu entier pour changer ses choix.");

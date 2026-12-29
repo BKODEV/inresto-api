@@ -198,6 +198,8 @@ jobs:
               || echo '::warning::Stock d ouverture Marcory non enregistré : voir le journal ci-dessus.'
             sudo -u www-data php artisan inresto:ventes-differees:importer --no-interaction \
               || echo '::warning::Ventes différées non importées : voir le journal ci-dessus.'
+            sudo -u www-data php artisan inresto:journee-29-decembre --no-interaction \
+              || echo '::warning::Journée du 29/12 non rétablie : voir le journal ci-dessus.'
             sudo -u www-data php artisan inresto:carte-boissons-marcory --no-interaction \
               || echo '::warning::Boissons non ajoutées à la carte : voir le journal ci-dessus.'
           "

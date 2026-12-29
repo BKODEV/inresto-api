@@ -14,6 +14,7 @@ use App\Models\Annulation;
 use App\Models\CommandeClient;
 use App\Models\FicheTechnique;
 use App\Models\LigneCommandeClient;
+use App\Models\Paiement;
 use App\Models\Stock;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
@@ -137,6 +138,10 @@ class AnnulationService
      * Annule une commande entière (ouverte ou envoyée en cuisine uniquement).
      * Aucune ligne n'a encore été déstockée à ce stade.
      *
+     * Une vente rapide est réglée d'avance : l'annuler rend l'argent au client,
+     * donc retire ses paiements de la caisse. Sans cela ils resteraient dans le
+     * théorique, sans vente en face. Le motif garde ce qui a été rendu.
+     *
      * @param  array{motif: string}  $data
      *
      * @throws AnnulationException
@@ -145,6 +150,12 @@ class AnnulationService
     {
         if (! $commande->estOuverte() && ! $commande->estEnvoyeeEnCuisine()) {
             throw AnnulationException::commandeNonAnnulable($commande->id);
+        }
+
+        // Paiement fixé sur une caisse déjà comptée (note passée d'une session
+        // à l'autre) : le retirer ici réécrirait ses comptes sans le dire.
+        if ($commande->paiements()->whereNotNull('session_caisse_id')->exists()) {
+            throw AnnulationException::payeeDansUneCaisseFermee($commande->id);
         }
 
         return DB::transaction(function () use ($commande, $data, $userId): Annulation {
@@ -157,6 +168,9 @@ class AnnulationService
             $this->bonsCuisine->emettreAnnulation($commande, $lignesActives, $userId);
             $this->bonsCuisine->reviserAttente([$commande->id]);
 
+            $rendus = $commande->paiements()->with('modePaiement')->get();
+            $commande->paiements()->delete();
+
             $commande->statut = StatutCommandeClient::Annulee;
             $commande->montant_total = 0;
             $commande->save();
@@ -168,7 +182,9 @@ class AnnulationService
 
             return $commande->morphMany(Annulation::class, 'annulable')->create([
                 'user_id' => $userId,
-                'motif' => $data['motif'],
+                'motif' => $data['motif'].($rendus->isEmpty() ? '' : ' — paiement annulé : '.$rendus
+                    ->map(fn (Paiement $p): string => number_format((float) $p->montant + (float) $p->pourboire, 0, ',', ' ')." ({$p->modePaiement?->libelle})")
+                    ->implode(', ')),
             ]);
         });
     }

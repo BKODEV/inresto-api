@@ -12,6 +12,7 @@ use App\Models\Impression;
 use App\Models\Paiement;
 use App\Models\Remise;
 use App\Models\SessionCaisse;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -45,6 +46,8 @@ class RapportFermetureService
             'ecart_sens' => $session->sensEcart($tolerance),
             'notes_encaissees' => $this->nombreNotesEncaissees($session),
             'chiffre_affaires' => $this->chiffreAffaires($session),
+            'ventes_du_service' => $this->ventesDuService($session),
+            'paiements_sans_vente' => $this->paiementsSansVente($session),
             'modes' => $this->encaisseParMode($session),
             'rapprochements' => $session->rapprochements()
                 ->with('modePaiement')
@@ -122,6 +125,81 @@ class RapportFermetureService
             ->where('cc.statut', StatutCommandeClient::Encaissee->value)
             ->where('l.statut', 'actif')
             ->sum(DB::raw('l.quantite * l.prix_unitaire')), 2);
+    }
+
+    /**
+     * Ce qui a été vendu PENDANT ce service, à côté du chiffre d'affaires qui
+     * ne compte que les notes soldées : une note reportée a bien été vendue
+     * ici, une note reprise l'avait été dans une session précédente.
+     *
+     * @return array{reportees: float, reprises: float, total: float}
+     */
+    private function ventesDuService(SessionCaisse $session): array
+    {
+        $reprises = ImpayeReporte::query()->where('session_reprise_id', $session->id)->pluck('commande_client_id');
+        $reportees = ImpayeReporte::query()->where('session_caisse_id', $session->id)
+            ->pluck('commande_client_id')
+            ->diff($reprises);
+
+        $vendu = fn (Collection $ids): float => round((float) DB::table('lignes_commande_client')
+            ->whereIn('commande_client_id', $ids)
+            ->where('statut', 'actif')
+            ->sum(DB::raw('quantite * prix_unitaire')), 2);
+
+        $soldeesIci = $session->commandes()
+            ->where('statut', StatutCommandeClient::Encaissee->value)
+            ->whereKey($reprises)
+            ->pluck('id');
+
+        $montantReportees = $vendu($reportees);
+        $montantReprises = $vendu($soldeesIci);
+
+        return [
+            'reportees' => $montantReportees,
+            'reprises' => $montantReprises,
+            'total' => round($this->chiffreAffaires($session) + $montantReportees - $montantReprises, 2),
+        ];
+    }
+
+    /**
+     * Argent compté dans cette caisse sans vente soldée en face, note par note :
+     * c'est ce qui explique un encaissé supérieur au chiffre d'affaires. Les
+     * notes reportées et les impayés anciens ont déjà leur section.
+     *
+     * @return array<int, array{commande_id: int, raison: string, montant: float}>
+     */
+    private function paiementsSansVente(SessionCaisse $session): array
+    {
+        $reportees = ImpayeReporte::query()->where('session_caisse_id', $session->id)->pluck('commande_client_id');
+
+        return Paiement::query()
+            ->recusPar($session->id)
+            ->whereNotIn('commande_client_id', $reportees)
+            ->with('commande.sessionCaisse')
+            ->orderBy('id')
+            ->get()
+            ->groupBy('commande_client_id')
+            ->map(function (Collection $paiements, int $id) use ($session): ?array {
+                $commande = $paiements->first()->commande;
+                $recu = round((float) $paiements->sum(fn (Paiement $p): float => (float) $p->montant), 2);
+                $ailleurs = $commande->session_caisse_id !== $session->id;
+
+                if ($ailleurs && $commande->sessionCaisse?->ouvert_le < $session->ouvert_le) {
+                    return null;
+                }
+
+                [$raison, $montant] = match (true) {
+                    $commande->statut === StatutCommandeClient::Annulee => ['note annulée après paiement', $recu],
+                    $ailleurs => ['payée d\'avance, servie dans une autre session', $recu],
+                    $commande->statut !== StatutCommandeClient::Encaissee => ['payée, pas encore servie ou clôturée', $recu],
+                    default => ['trop payé', round($commande->montantPaye() - $commande->montantDu(), 2)],
+                };
+
+                return $montant > 0 ? ['commande_id' => $id, 'raison' => $raison, 'montant' => $montant] : null;
+            })
+            ->filter()
+            ->values()
+            ->all();
     }
 
     /**
