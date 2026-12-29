@@ -75,11 +75,26 @@ class RapportFermetureService
                 ->orderBy('id')
                 ->get()
                 ->all(),
-            // Argent entré dans cette caisse pour des notes d'autres sessions :
-            // il explique un encaissé supérieur au chiffre d'affaires.
+            // Reçu ici sur des notes reportées ensuite, par note : encaissé
+            // aujourd'hui, mais la vente comptera à la session qui la solde.
+            'acomptes_reportes' => Paiement::query()
+                ->where('session_caisse_id', $session->id)
+                ->whereIn('commande_client_id', ImpayeReporte::query()
+                    ->where('session_caisse_id', $session->id)
+                    ->select('commande_client_id'))
+                ->groupBy('commande_client_id')
+                ->selectRaw('commande_client_id, SUM(montant) as total')
+                ->pluck('total', 'commande_client_id')
+                ->map(fn ($total): float => round((float) $total, 2))
+                ->all(),
+            // Argent entré dans cette caisse pour des notes de sessions PLUS
+            // ANCIENNES : il explique un encaissé supérieur au chiffre
+            // d'affaires. Un acompte fixé ici, dont la note est partie vers une
+            // session suivante, n'en est pas un.
             'impayes_regles' => Paiement::query()
                 ->with(['commande', 'modePaiement'])
                 ->where('session_caisse_id', $session->id)
+                ->whereHas('commande.sessionCaisse', fn ($q) => $q->where('ouvert_le', '<', $session->ouvert_le))
                 ->orderBy('id')
                 ->get()
                 ->all(),

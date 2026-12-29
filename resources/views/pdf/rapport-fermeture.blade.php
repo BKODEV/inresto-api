@@ -196,6 +196,12 @@
                     </td>
                     <td class="num">{{ Devise::formater((float) $impaye->montant, $devise) }}</td>
                 </tr>
+                @if (($acompte = $rapport['acomptes_reportes'][$impaye->commande_client_id] ?? 0) > 0)
+                    <tr>
+                        <td class="muted">&nbsp;&nbsp;déjà payé dans cette caisse</td>
+                        <td class="num muted">{{ Devise::formater($acompte, $devise) }}</td>
+                    </tr>
+                @endif
                 <tr>
                     <td colspan="2" class="muted">&nbsp;&nbsp;{{ $impaye->motif }} — {{ trim(($impaye->user?->prenom ?? '').' '.($impaye->user?->nom ?? '')) }}</td>
                 </tr>

@@ -112,14 +112,6 @@ class SessionCaisseException extends RuntimeException
         return new self('Une saisie différée ne reporte pas d\'impayé : le client a payé depuis, encaissez la note.', 409);
     }
 
-    public static function reportPartiellementRegle(string $notes): self
-    {
-        return new self(
-            "Ces notes ont déjà reçu un paiement et ne peuvent pas être reportées : {$notes}. Encaissez le reste ou annulez.",
-            409
-        );
-    }
-
     public static function sessionFermeeSansReprise(int $commandeId): self
     {
         return new self(

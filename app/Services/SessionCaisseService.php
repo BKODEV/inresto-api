@@ -412,9 +412,9 @@ class SessionCaisseService
      * Le report a lieu à l'OUVERTURE et non à la fermeture, faute de session
      * d'accueil à ce moment-là.
      *
-     * Aucun argent ne change de tiroir au passage : un paiement n'est accepté
-     * que sur une note SERVIE ({@see PaiementService::ajouter()}), donc une note
-     * encore en cours n'en porte aucun.
+     * Aucun argent ne change de tiroir au passage : une vente rapide réglée
+     * d'avance peut attendre encore en cuisine, son paiement reste à la session
+     * qui l'a reçu.
      */
     private function reporterNotesEnCours(int $caisseId, SessionCaisse $nouvelle): void
     {
@@ -432,12 +432,32 @@ class SessionCaisseService
             return;
         }
 
-        $precedente->commandes()
+        $enCours = $precedente->commandes()
             ->whereIn('statut', [
                 StatutCommandeClient::Ouverte->value,
                 StatutCommandeClient::EnvoyeeEnCuisine->value,
             ])
-            ->update(['session_caisse_id' => $nouvelle->id]);
+            ->pluck('id')
+            ->all();
+
+        $this->fixerPaiements($enCours, $precedente->id);
+        CommandeClient::query()->whereKey($enCours)->update(['session_caisse_id' => $nouvelle->id]);
+    }
+
+    /**
+     * Attache à une session les paiements qu'elle a reçus, avant que leurs
+     * notes ne la quittent : sans cela ils suivraient la note, et le même
+     * argent serait compté dans deux tiroirs. Un paiement déjà fixé ne bouge
+     * plus, même si la note est reportée plusieurs fois.
+     *
+     * @param  array<int, int>  $commandeIds
+     */
+    private function fixerPaiements(array $commandeIds, int $sessionId): void
+    {
+        Paiement::query()
+            ->whereIn('commande_client_id', $commandeIds)
+            ->whereNull('session_caisse_id')
+            ->update(['session_caisse_id' => $sessionId]);
     }
 
     /**
@@ -482,18 +502,6 @@ class SessionCaisseService
             throw SessionCaisseException::notesNonReglees($session->id, $impayees->count());
         }
 
-        // Une note entamée ne se reporte pas : son premier paiement compte
-        // dans CE tiroir, et la déplacer le ferait passer dans le suivant.
-        $entamees = $reporter
-            ? $impayees->filter(fn (CommandeClient $note): bool => $note->paiements()->exists())
-            : collect();
-
-        if ($entamees->isNotEmpty()) {
-            throw SessionCaisseException::reportPartiellementRegle(
-                $entamees->map(fn (CommandeClient $note): string => '#'.$note->id)->implode(', ')
-            );
-        }
-
         // Le forçage passe outre le compte, jamais l'impayé : une note servie
         // non réglée reste bloquante, elle se solde ou s'annule.
         if (! ($data['forcer'] ?? false)) {
@@ -502,12 +510,16 @@ class SessionCaisseService
 
         return DB::transaction(function () use ($session, $data, $userId, $impayees, $reporter): SessionCaisse {
             if ($reporter) {
+                // Un acompte déjà reçu reste dans CE tiroir : seul le reste dû
+                // passe à la session suivante.
+                $this->fixerPaiements($impayees->modelKeys(), $session->id);
+
                 foreach ($impayees as $note) {
                     ImpayeReporte::query()->create([
                         'commande_client_id' => $note->id,
                         'session_caisse_id' => $session->id,
                         'user_id' => $userId,
-                        'montant' => $note->montantDu(),
+                        'montant' => $note->resteAPayer(),
                         'motif' => $data['motif_report'],
                     ]);
                 }

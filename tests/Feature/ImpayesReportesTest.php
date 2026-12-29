@@ -6,6 +6,7 @@ use App\Models\ImpayeReporte;
 use App\Models\ModeDePaiement;
 use App\Models\Paiement;
 use App\Models\SessionCaisse;
+use App\Services\PdfService;
 use App\Services\RapportFermetureService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
@@ -103,20 +104,68 @@ it('ferme en reportant, puis la session suivante reprend la note et l\'encaisse'
     expect(Paiement::query()->sole()->commande->session_caisse_id)->toBe($suivante);
 });
 
-it('refuse de reporter une note déjà entamée par un paiement (409)', function () {
+it('reporte une note payée en partie : l\'acompte reste dans sa caisse, le reste entre dans la suivante', function () {
     $ctx = salleContext();
     $user = actingAsServeur($ctx->site, [...PERMISSIONS_FERMETURE, 'session_caisse.reporter_impayes']);
     $note = commandeServieAvecLigne($ctx, $user, 30, 1);
-    $mode = ModeDePaiement::factory()->horsTiroir()->create();
-    postJson("/api/commandes-client/{$note->id}/paiements", ['mode_de_paiement_id' => $mode->id, 'montant' => 10])
-        ->assertCreated();
-
-    postJson("/api/sessions-caisse/{$ctx->session->id}/fermer", fermetureAZero([
+    $especes = ModeDePaiement::factory()->create();
+    $payer = fn (int $montant) => postJson("/api/commandes-client/{$note->id}/paiements", [
+        'mode_de_paiement_id' => $especes->id, 'montant' => $montant, 'montant_recu' => $montant,
+    ])->assertCreated();
+    $fermer = fn (int $session, float $compte) => postJson("/api/sessions-caisse/{$session}/fermer", [
+        'rapprochements' => [['mode_de_paiement_id' => $especes->id, 'montant_constate' => $compte]],
         'reporter_impayes' => true,
-        'motif_report' => 'Résident B12',
-    ]))->assertStatus(409);
+        'motif_report' => 'Paiera demain',
+    ])->assertOk();
+    $ouvrir = fn (): int => postJson('/api/sessions-caisse', ['caisse_id' => $ctx->caisse->id])->assertCreated()->json('data.id');
+    $fonds = (float) $ctx->session->fonds_initial;
+    $premiere = $ctx->session->id;
 
-    expect(ImpayeReporte::count())->toBe(0);
+    $payer(10);
+    $fermer($premiere, $fonds + 10);
+    expect((float) ImpayeReporte::query()->sole()->montant)->toBe(20.0);
+
+    // Deuxième acompte, second report : chaque part reste où elle est entrée.
+    $this->travel(1)->hours();
+    $deuxieme = $ouvrir();
+    $payer(5);
+    $fermer($deuxieme, 5);
+
+    $this->travel(1)->hours();
+    $troisieme = $ouvrir();
+    expect($note->fresh()->resteAPayer())->toBe(15.0);
+    $payer(15);
+    postJson("/api/commandes-client/{$note->id}/encaisser")->assertOk();
+
+    $enCaisse = fn (int $id): float => SessionCaisse::findOrFail($id)->montantEnCaisse();
+    expect([$enCaisse($premiere), $enCaisse($deuxieme), $enCaisse($troisieme)])->toBe([10.0, 5.0, 15.0])
+        ->and((float) SessionCaisse::findOrFail($premiere)->ecart)->toBe(0.0)
+        ->and((float) SessionCaisse::findOrFail($deuxieme)->ecart)->toBe(0.0);
+
+    // Au rapport : un acompte, pas le règlement d'un impayé ancien.
+    $rapport = app(RapportFermetureService::class)->pour(SessionCaisse::findOrFail($premiere));
+    expect($rapport['acomptes_reportes'])->toBe([$note->id => 10.0])
+        ->and($rapport['impayes_regles'])->toBe([])
+        ->and(app(PdfService::class)->htmlRapportFermeture(SessionCaisse::findOrFail($premiere)))
+        ->toContain('déjà payé dans cette caisse');
+});
+
+it('laisse à sa caisse le paiement d\'une vente rapide encore en cuisine à la relève', function () {
+    $ctx = salleContext();
+    $user = actingAsServeur($ctx->site, PERMISSIONS_FERMETURE);
+    $note = commandeServieAvecLigne($ctx, $user, 30, 1);
+    $note->forceFill(['statut' => 'envoyee_en_cuisine'])->save();
+    $especes = ModeDePaiement::factory()->create();
+    Paiement::factory()->create(['commande_client_id' => $note->id, 'mode_de_paiement_id' => $especes->id, 'montant' => 30, 'pourboire' => 0]);
+    $avant = $ctx->session->montantEnCaisse();
+
+    postJson("/api/sessions-caisse/{$ctx->session->id}/fermer", fermetureAZero())->assertOk();
+    $suivante = postJson('/api/sessions-caisse', ['caisse_id' => $ctx->caisse->id])->assertCreated()->json('data.id');
+
+    expect($note->fresh()->session_caisse_id)->toBe($suivante)
+        ->and($avant)->toBe(30.0)
+        ->and($ctx->session->fresh()->montantEnCaisse())->toBe(30.0)
+        ->and(SessionCaisse::findOrFail($suivante)->montantEnCaisse())->toBe(0.0);
 });
 
 it('liste les impayés reportés et repris au rapport de fermeture', function () {
