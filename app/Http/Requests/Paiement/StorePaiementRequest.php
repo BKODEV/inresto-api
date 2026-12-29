@@ -51,8 +51,8 @@ class StorePaiementRequest extends FormRequest
                 'gte:montant',
             ],
             'reference_externe' => ['nullable', 'string', 'max:255'],
-            // Le séjour à facturer quand le restaurant n'encaisse rien (repas
-            // compris dans l'hébergement). Inutile si la note le porte déjà :
+            // Accepté quel que soit le mode, exigé quand le séjour porte le
+            // repas (compris dans la formule ou ajouté à la facture). Inutile si la note le porte déjà :
             // on ne fait pas ressaisir ce que le serveur a noté à la commande.
             'appartement' => [
                 Rule::requiredIf(fn (): bool => $this->modeExigeAppartement() && ! $this->noteAUnAppartement()),

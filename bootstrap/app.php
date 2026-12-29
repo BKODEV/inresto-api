@@ -5,6 +5,7 @@ use App\Exceptions\CarteProduitException;
 use App\Exceptions\ChangementUniteException;
 use App\Exceptions\CommandeClientException;
 use App\Exceptions\CommandeFournisseurException;
+use App\Exceptions\CorrectionVenteException;
 use App\Exceptions\FicheTechniqueException;
 use App\Exceptions\InventaireException;
 use App\Exceptions\PaiementException;
@@ -88,6 +89,10 @@ return Application::configure(basePath: dirname(__DIR__))
         });
 
         $exceptions->render(function (CommandeClientException $e) {
+            return ApiResponse::custom($e->status, 'error', $e->getMessage());
+        });
+
+        $exceptions->render(function (CorrectionVenteException $e) {
             return ApiResponse::custom($e->status, 'error', $e->getMessage());
         });
 

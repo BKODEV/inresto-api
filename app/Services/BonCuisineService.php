@@ -49,6 +49,12 @@ class BonCuisineService
      */
     public function emettreEnvoi(CommandeClient $commande, EloquentCollection $lignes, Carbon $tour, string $userId): Collection
     {
+        // Saisie différée : le repas a été servi il y a des jours, aucun
+        // papier ne doit sortir en cuisine aujourd'hui.
+        if ($commande->estEnSaisieDifferee()) {
+            return collect();
+        }
+
         $type = BonCuisine::query()
             ->where('commande_client_id', $commande->id)
             ->whereIn('type', [TypeBonCuisine::Envoi->value, TypeBonCuisine::Ajout->value])
@@ -87,6 +93,10 @@ class BonCuisineService
      */
     public function emettreAnnulation(CommandeClient $commande, EloquentCollection $lignes, string $userId): Collection
     {
+        if ($commande->estEnSaisieDifferee()) {
+            return collect();
+        }
+
         $aAnnoncer = $lignes->filter(
             fn (LigneCommandeClient $ligne): bool => $ligne->estEnvoyee() && ! $ligne->estServie()
         );

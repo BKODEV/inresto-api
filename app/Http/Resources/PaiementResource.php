@@ -17,6 +17,8 @@ class PaiementResource extends JsonResource
         return [
             'id' => $this->id,
             'commande_client_id' => $this->commande_client_id,
+            // Renseignée si l'argent est entré dans une autre session que celle de la note.
+            'session_caisse_id' => $this->session_caisse_id,
             'mode_de_paiement_id' => $this->mode_de_paiement_id,
             'user_id' => $this->user_id,
             'montant' => $this->montant,

@@ -54,6 +54,8 @@ class CommandeClientResource extends JsonResource
             // Vrai tant que rien n'a jamais garni la commande : le front propose
             // alors « Libérer la table » plutôt que l'annulation motivée.
             'peut_etre_liberee' => $this->peutEtreLiberee(),
+            // Impayé resté dans une session fermée : se règle à part, dans la caisse du jour.
+            'impaye_session_fermee' => $this->whenLoaded('sessionCaisse', fn (): bool => $this->estImpayeDeSessionFermee()),
             'notes' => $this->notes,
             'reference_facture_normalisee' => $this->reference_facture_normalisee,
             'table' => new TableSalleResource($this->whenLoaded('table')),

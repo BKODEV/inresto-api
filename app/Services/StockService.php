@@ -277,6 +277,9 @@ class StockService
             $mouvement->reference()->associate($reference);
         }
 
+        // Posé par l'application plutôt que laissé au défaut de la base : une
+        // vente saisie en différé est datée au jour où elle a eu lieu.
+        $mouvement->date_mouvement = now();
         $mouvement->save();
 
         return $mouvement;

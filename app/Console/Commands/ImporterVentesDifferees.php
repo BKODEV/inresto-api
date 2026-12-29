@@ -22,6 +22,7 @@ use App\Models\Site;
 use App\Models\TableSalle;
 use App\Models\User;
 use App\Services\CommandeClientService;
+use App\Services\CorrectionVenteService;
 use App\Services\FicheTechniqueService;
 use App\Services\PaiementService;
 use App\Services\SessionCaisseService;
@@ -55,6 +56,9 @@ use Throwable;
  * - « réglé » → Espèces ; « compris » (petit-déjeuner inclus dans
  *   l'hébergement) → mode « Hébergement (prépayé) », hors tiroir : compté dans
  *   le CA, jamais attendu en caisse ;
+ * - « impaye » : la note reste servie et due, à son jour ; « paye_le:DATE » :
+ *   impayé réglé en espèces ce jour-là, l'argent entrant dans la caisse de ce
+ *   jour ({@see CorrectionVenteService::reglerImpaye()}) ;
  * - le logement (« 7A3 ») va dans `appartement_nom`, marqué à vérifier, en
  *   attendant la liaison avec le système d'hébergement.
  *
@@ -87,6 +91,10 @@ class ImporterVentesDifferees extends Command
     public const MODE_ESPECES = 'Espèces';
 
     public const MODE_HEBERGEMENT = 'Hébergement (prépayé)';
+
+    public const MODE_VIREMENT = 'Virement';
+
+    public const MODE_CARTE = 'Carte bancaire';
 
     public const MOTIF_FERMETURE = 'Saisie différée : ventes reprises d\'un point financier, caisse non comptée.';
 
@@ -156,6 +164,9 @@ class ImporterVentesDifferees extends Command
         'Jus de passion (verre)' => [self::BOISSONS, true, []],
         'Vodka (verre)' => [self::BOISSONS, true, []],
         'Margarita' => [self::BOISSONS, true, []],
+        'Orangina' => [self::BOISSONS, true, ['Orangina' => 1]],
+        'San Bitter' => [self::BOISSONS, true, ['St. Bitter' => 1]],
+        'Hennessy (verre)' => [self::BOISSONS, true, []],
         'Castel' => [self::BOISSONS, true, ['Castel' => 1]],
         'Tonic' => [self::BOISSONS, true, ['Tonic' => 1]],
         'Soda classique' => [self::BOISSONS, true, []],
@@ -228,10 +239,15 @@ class ImporterVentesDifferees extends Command
         'menu jour' => [['Menu du jour']],
         'tchep poisson' => [['Tchep poisson']],
         'poulet saute' => [['Poulet sauté']],
+        'kedjenou' => [['Kedjenou de poulet africain']],
+        'salade' => [['Salade César']],
+        'lasagne' => [['Plat du jour']],
 
         'frites supplement' => [['Accompagnements sup']],
         'riz en supplement' => [['Accompagnements sup']],
         'suplement' => [['Accompagnements sup']],
+        'supplement legumes' => [['Accompagnements sup']],
+        'pommes sautees' => [['Accompagnements sup']],
 
         'nage de fruit' => [['Nage de fruits']],
         'nage de fruits' => [['Nage de fruits']],
@@ -252,6 +268,10 @@ class ImporterVentesDifferees extends Command
         'bock' => [['Bock']],
         'guiness' => [['Guinness']],
         'coca' => [['Coca-Cola']],
+        'coca zero' => [['Coca-Cola']],
+        'orangina' => [['Orangina']],
+        'sanbitter' => [['San Bitter']],
+        'verre hennessy' => [['Hennessy (verre)']],
         'schwepps' => [['Schweppes']],
         'desperados' => [['Desperados']],
         'castel' => [['Castel']],
@@ -264,6 +284,8 @@ class ImporterVentesDifferees extends Command
         'bouteille d eau' => [['Eau plate']],
         'eau plate' => [['Eau plate']],
         'kirene' => [['Eau plate']],
+        'kirene premium' => [['Eau plate']],
+        'kirene petillante' => [['Eau pétillante']],
         'bouteille kirene' => [['Eau plate']],
         'bouteille eau petillante' => [['Eau pétillante']],
         'bouteille d eau petillante' => [['Eau pétillante']],
@@ -324,11 +346,15 @@ class ImporterVentesDifferees extends Command
     /** @var list<string> */
     private array $crees = [];
 
+    /** Impayés à solder une fois tous les jours enregistrés. @var list<array{commande_id: int, date: string, montant: float}> */
+    private array $aSolder = [];
+
     public function __construct(
         private readonly SessionCaisseService $sessions,
         private readonly CommandeClientService $commandes,
         private readonly PaiementService $paiements,
         private readonly FicheTechniqueService $fiches,
+        private readonly CorrectionVenteService $corrections,
     ) {
         parent::__construct();
     }
@@ -502,7 +528,19 @@ class ImporterVentesDifferees extends Command
                     $erreurs[] = "{$ou} : service « {$ligne['service']} » inconnu";
                 }
 
-                if (! in_array($ligne['reglement'], [ConvertirVentesDifferees::REGLEMENT_PAYE, ConvertirVentesDifferees::REGLEMENT_COMPRIS], true)) {
+                $payeLe = $this->dateDeReglement($ligne['reglement']);
+
+                if ($payeLe !== null && ($payeLe <= $date || ! isset($jours[$payeLe]))) {
+                    $erreurs[] = "{$ou} : réglé le « {$payeLe} », qui n'est pas un jour importé postérieur à la vente";
+                }
+
+                if ($payeLe === null && ! in_array($ligne['reglement'], [
+                    ConvertirVentesDifferees::REGLEMENT_PAYE,
+                    ConvertirVentesDifferees::REGLEMENT_COMPRIS,
+                    ConvertirVentesDifferees::REGLEMENT_IMPAYE,
+                    ConvertirVentesDifferees::REGLEMENT_VIREMENT,
+                    ConvertirVentesDifferees::REGLEMENT_CARTE,
+                ], true)) {
                     $erreurs[] = "{$ou} : règlement « {$ligne['reglement']} » inconnu";
                 }
 
@@ -551,6 +589,15 @@ class ImporterVentesDifferees extends Command
             ConvertirVentesDifferees::REGLEMENT_COMPRIS => $hebergement->id,
         ];
 
+        // Créés seulement si un fichier s'en sert.
+        $reglements = collect($jours)->flatten(1)->pluck('reglement');
+
+        foreach ([ConvertirVentesDifferees::REGLEMENT_VIREMENT => self::MODE_VIREMENT, ConvertirVentesDifferees::REGLEMENT_CARTE => self::MODE_CARTE] as $reglement => $libelle) {
+            if ($reglements->contains($reglement)) {
+                $modes[$reglement] = $this->mode($libelle, false)->id;
+            }
+        }
+
         $caisse = Caisse::query()->firstOrCreate(
             ['point_de_vente_id' => $pointDeVente->id, 'libelle' => self::CAISSE],
             ['statut' => Statut::Inactif->value],
@@ -565,6 +612,16 @@ class ImporterVentesDifferees extends Command
 
         foreach ($jours as $date => $lignes) {
             $rapport[] = $this->enregistrerJour($date, $lignes, $caisse, $table, $modes, $user);
+        }
+
+        foreach ($this->aSolder as $impaye) {
+            $session = SessionCaisse::query()->where('caisse_id', $caisse->id)->where('notes', self::MARQUEUR.$impaye['date'])->firstOrFail();
+
+            $this->corrections->reglerImpaye(CommandeClient::query()->findOrFail($impaye['commande_id']), [
+                'mode_de_paiement_id' => $especes->id,
+                'montant' => $impaye['montant'],
+                'session_caisse_id' => $session->id,
+            ], $user->id);
         }
 
         return $rapport;
@@ -586,7 +643,7 @@ class ImporterVentesDifferees extends Command
             ->groupBy(fn (array $l): string => $l['service'].'|'.str_pad($l['note'], 4, '0', STR_PAD_LEFT))
             ->sortBy(fn ($groupe, string $cle): string => array_search(Str::before($cle, '|'), ConvertirVentesDifferees::SERVICES, true).$cle);
 
-        $totaux = [ConvertirVentesDifferees::REGLEMENT_PAYE => 0.0, ConvertirVentesDifferees::REGLEMENT_COMPRIS => 0.0];
+        $totaux = [];
         $rangs = [];
 
         foreach ($notes as $groupe) {
@@ -596,12 +653,12 @@ class ImporterVentesDifferees extends Command
             Carbon::setTestNow(Carbon::parse("{$date} ".self::HEURES[$premiere['service']])->addMinutes(2 * $rang));
 
             foreach ($this->enregistrerNote($premiere, $groupe->all(), $session, $table, $modes, $user) as $reglement => $montant) {
-                $totaux[$reglement] += $montant;
+                $totaux[$reglement] = ($totaux[$reglement] ?? 0.0) + $montant;
             }
         }
 
         Carbon::setTestNow(Carbon::parse("{$date} 23:30"));
-        $this->sessions->fermer($session->fresh(), ['forcer' => true, 'motif_forcage' => self::MOTIF_FERMETURE], $user->id);
+        $this->sessions->fermer($session->fresh(), ['forcer' => true, 'motif_forcage' => self::MOTIF_FERMETURE, 'laisser_impayes' => true], $user->id);
 
         $format = fn (float $v): string => number_format($v, 0, ',', ' ');
 
@@ -610,8 +667,11 @@ class ImporterVentesDifferees extends Command
             (string) $notes->count(),
             (string) count($lignes),
             $format(array_sum($totaux)),
-            $format($totaux[ConvertirVentesDifferees::REGLEMENT_PAYE]),
-            $format($totaux[ConvertirVentesDifferees::REGLEMENT_COMPRIS]),
+            $format($totaux[ConvertirVentesDifferees::REGLEMENT_PAYE] ?? 0.0),
+            $format(($totaux[ConvertirVentesDifferees::REGLEMENT_VIREMENT] ?? 0.0) + ($totaux[ConvertirVentesDifferees::REGLEMENT_CARTE] ?? 0.0)),
+            $format($totaux[ConvertirVentesDifferees::REGLEMENT_COMPRIS] ?? 0.0),
+            $format(collect($totaux)->filter(fn (float $_m, string $reglement): bool => $this->dateDeReglement($reglement) !== null)->sum()),
+            $format($totaux[ConvertirVentesDifferees::REGLEMENT_IMPAYE] ?? 0.0),
         ];
     }
 
@@ -674,13 +734,37 @@ class ImporterVentesDifferees extends Command
             ->whereIn('reference_id', $commande->lignes()->pluck('id'))
             ->update(['date_mouvement' => now(), 'created_at' => now()]);
 
+        $du = 0.0;
+
         foreach ($parReglement as $reglement => $montant) {
+            $payeLe = $this->dateDeReglement($reglement);
+
+            if ($payeLe !== null || $reglement === ConvertirVentesDifferees::REGLEMENT_IMPAYE) {
+                $du += $montant;
+
+                if ($payeLe !== null) {
+                    $this->aSolder[] = ['commande_id' => $commande->id, 'date' => $payeLe, 'montant' => $montant];
+                }
+
+                continue;
+            }
+
             $this->paiements->ajouter($commande->fresh(), ['mode_de_paiement_id' => $modes[$reglement], 'montant' => $montant], $user->id);
         }
 
-        $this->commandes->encaisser($commande->fresh(), $user->id);
+        if ($du === 0.0) {
+            $this->commandes->encaisser($commande->fresh(), $user->id);
+        }
 
         return $parReglement;
+    }
+
+    /** Date d'un règlement « paye_le:DATE », null pour les autres. */
+    private function dateDeReglement(string $reglement): ?string
+    {
+        return str_starts_with($reglement, ConvertirVentesDifferees::REGLEMENT_PAYE_LE)
+            ? Str::after($reglement, ConvertirVentesDifferees::REGLEMENT_PAYE_LE)
+            : null;
     }
 
     /**
@@ -829,7 +913,7 @@ class ImporterVentesDifferees extends Command
      */
     private function afficher(array $rapport, Site $site, bool $dryRun, int $ignores): void
     {
-        $this->table(['Date', 'Notes', 'Lignes', 'Total', 'Espèces', 'Hébergement'], $rapport);
+        $this->table(['Date', 'Notes', 'Lignes', 'Total', 'Espèces', 'Virement/carte', 'Hébergement', 'Réglé plus tard', 'Impayé'], $rapport);
 
         if ($this->crees !== []) {
             $this->line('Produits '.($dryRun ? 'à créer' : 'créés').' :');

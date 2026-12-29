@@ -70,6 +70,8 @@ class VersementService
     {
         $session = SessionCaisse::query()
             ->where('caisse_id', $caisse->id)
+            // Le tiroir d'aujourd'hui, jamais celui d'une journée rattrapée.
+            ->where('saisie_differee', false)
             ->orderByRaw('CASE WHEN statut = ? THEN 0 ELSE 1 END', [StatutSessionCaisse::Ouverte->value])
             ->orderByDesc('id')
             ->first();

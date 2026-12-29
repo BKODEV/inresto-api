@@ -305,6 +305,8 @@ class CommandeClientController extends Controller
                 'commande.table',
                 fn (Builder $query) => $query->where('point_de_vente_id', $point_de_vente->id)
             )
+            // Une saisie différée rattrape un repas passé : rien à produire.
+            ->whereHas('commande.sessionCaisse', fn (Builder $query) => $query->where('saisie_differee', false))
             ->with(['produit.categorie', 'commande.table'])
             ->orderBy('envoyee_le')
             ->orderBy('id');
@@ -407,6 +409,8 @@ class CommandeClientController extends Controller
                 'commande.table',
                 fn (Builder $query) => $query->where('point_de_vente_id', $point_de_vente->id)
             )
+            // Une saisie différée rattrape un repas passé : rien à produire.
+            ->whereHas('commande.sessionCaisse', fn (Builder $query) => $query->where('saisie_differee', false))
             ->with(['produit.categorie', 'commande.table'])
             ->orderBy('prete_le')
             ->orderBy('id');

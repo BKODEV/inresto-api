@@ -5,11 +5,20 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Enums\StatutCommandeClient;
+use App\Enums\StatutInventaire;
 use App\Enums\StatutSessionCaisse;
+use App\Enums\StatutTable;
 use App\Exceptions\SessionCaisseException;
+use App\Http\Middleware\HorlogeSaisieDifferee;
+use App\Models\Caisse;
+use App\Models\CommandeClient;
+use App\Models\ImpayeReporte;
+use App\Models\Inventaire;
 use App\Models\ModeDePaiement;
+use App\Models\Paiement;
 use App\Models\SessionCaisse;
 use App\Policies\SessionCaissePolicy;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -55,9 +64,12 @@ class SessionCaisseService
         $caisseId = (int) $data['caisse_id'];
 
         return DB::transaction(function () use ($caisseId, $data, $userId): SessionCaisse {
+            // Une saisie différée vit à côté de la session du jour : seule une
+            // session ordinaire occupe la caisse.
             $dejaOuverte = SessionCaisse::query()
                 ->where('caisse_id', $caisseId)
                 ->where('statut', StatutSessionCaisse::Ouverte->value)
+                ->where('saisie_differee', false)
                 ->lockForUpdate()
                 ->exists();
 
@@ -76,9 +88,133 @@ class SessionCaisseService
             $session->save();
 
             $this->reporterNotesEnCours($caisseId, $session);
+            $this->reprendreImpayes($session);
 
             return $session->load(['caisse.pointDeVente.site', 'user']);
         });
+    }
+
+    /**
+     * Ouvre une session de rattrapage sur un intervalle passé.
+     *
+     * Elle commence à `ouvert_le`, choisi dans le passé (au plus
+     * `inresto.saisie_differee.jours_max` jours), et vit à côté de la session
+     * du jour. Tout ce qui s'y saisit est daté à cette ouverture (voir
+     * {@see HorlogeSaisieDifferee}).
+     *
+     * Refusée si le début tombe dans une autre session de la caisse, si une
+     * saisie différée y est déjà ouverte, ou si un inventaire du site a été
+     * clôturé à cette date ou après : des ventes antérieures fausseraient un
+     * stock déjà compté.
+     *
+     * @param  array{caisse_id: int, ouvert_le: string, fonds_initial?: float|string|null, notes?: string|null}  $data
+     *
+     * @throws SessionCaisseException
+     */
+    public function ouvrirDifferee(array $data, string $userId): SessionCaisse
+    {
+        $caisse = Caisse::query()->with('pointDeVente')->findOrFail((int) $data['caisse_id']);
+        $debut = Carbon::parse($data['ouvert_le']);
+
+        return DB::transaction(function () use ($caisse, $debut, $data, $userId): SessionCaisse {
+            $dejaOuverte = SessionCaisse::query()
+                ->where('caisse_id', $caisse->id)
+                ->where('statut', StatutSessionCaisse::Ouverte->value)
+                ->where('saisie_differee', true)
+                ->lockForUpdate()
+                ->exists();
+
+            if ($dejaOuverte) {
+                throw SessionCaisseException::differeeDejaOuverte($caisse->id);
+            }
+
+            $this->assertSansChevauchement($caisse->id, $debut, $debut, null);
+            $this->assertAvantInventaireCloture((int) $caisse->pointDeVente->site_id, $debut);
+
+            $session = new SessionCaisse([
+                'caisse_id' => $caisse->id,
+                'fonds_initial' => $data['fonds_initial'] ?? 0,
+                'notes' => $data['notes'] ?? null,
+            ]);
+            $session->user_id = $userId;
+            $session->statut = StatutSessionCaisse::Ouverte;
+            $session->saisie_differee = true;
+            $session->ouvert_le = $debut;
+            $session->save();
+
+            return $session->load(['caisse.pointDeVente.site', 'user']);
+        });
+    }
+
+    /**
+     * Une période n'a qu'une session par caisse : [debut, fin] ne doit
+     * recouper aucune autre session, une session encore ouverte occupant
+     * jusqu'à maintenant.
+     *
+     * @throws SessionCaisseException
+     */
+    private function assertSansChevauchement(int $caisseId, Carbon $debut, Carbon $fin, ?int $sauf): void
+    {
+        $chevauche = SessionCaisse::query()
+            ->where('caisse_id', $caisseId)
+            ->when($sauf !== null, fn ($query) => $query->whereKeyNot($sauf))
+            ->where('ouvert_le', '<=', $fin)
+            ->where(fn ($query) => $query
+                ->where('ferme_le', '>=', $debut)
+                // Ouverte : occupe jusqu'à maintenant. Une saisie différée
+                // encore ouverte n'a pas de fin connue, elle couvre au moins
+                // son instant d'ouverture.
+                ->orWhere(fn ($ouverte) => $ouverte
+                    ->whereNull('ferme_le')
+                    ->where(fn ($q) => $q
+                        ->where('saisie_differee', false)
+                        ->orWhere('ouvert_le', '>=', $debut))))
+            ->exists();
+
+        if ($chevauche) {
+            throw SessionCaisseException::chevauchement($caisseId);
+        }
+    }
+
+    /** @throws SessionCaisseException */
+    private function assertAvantInventaireCloture(int $siteId, Carbon $debut): void
+    {
+        $inventaire = Inventaire::query()
+            ->where('site_id', $siteId)
+            ->where('statut', StatutInventaire::Cloture->value)
+            ->whereDate('date_inventaire', '>=', $debut->toDateString())
+            ->orderByDesc('date_inventaire')
+            ->first();
+
+        if ($inventaire !== null) {
+            throw SessionCaisseException::inventaireCloture($inventaire->date_inventaire->format('d/m/Y'));
+        }
+    }
+
+    /**
+     * Reprend, à l'ouverture d'une session ordinaire, les impayés reportés par
+     * une caisse du même point de vente : le client paiera ici, son argent
+     * entrera dans CE tiroir.
+     */
+    private function reprendreImpayes(SessionCaisse $nouvelle): void
+    {
+        $nouvelle->loadMissing('caisse');
+
+        $enAttente = ImpayeReporte::query()
+            ->whereNull('session_reprise_id')
+            ->whereHas('session.caisse', fn ($caisse) => $caisse->where('point_de_vente_id', $nouvelle->caisse->point_de_vente_id))
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($enAttente as $impaye) {
+            CommandeClient::query()
+                ->whereKey($impaye->commande_client_id)
+                ->where('statut', StatutCommandeClient::Servie->value)
+                ->update(['session_caisse_id' => $nouvelle->id]);
+
+            $impaye->session_reprise_id = $nouvelle->id;
+            $impaye->save();
+        }
     }
 
     /**
@@ -253,6 +389,7 @@ class SessionCaisseService
         $precedente = SessionCaisse::query()
             ->where('caisse_id', $caisseId)
             ->where('statut', StatutSessionCaisse::Fermee->value)
+            ->where('saisie_differee', false)
             ->orderByDesc('ferme_le')
             ->first();
 
@@ -281,9 +418,13 @@ class SessionCaisseService
      */
     private function reporterNotesEnCours(int $caisseId, SessionCaisse $nouvelle): void
     {
+        // Par la date et non par l'ordre de création : une saisie différée,
+        // créée après coup, n'est la « précédente » de personne.
         $precedente = SessionCaisse::query()
             ->where('caisse_id', $caisseId)
+            ->where('saisie_differee', false)
             ->whereKeyNot($nouvelle->id)
+            ->orderByDesc('ouvert_le')
             ->orderByDesc('id')
             ->first();
 
@@ -303,7 +444,14 @@ class SessionCaisseService
      * Ferme une session ouverte : fige montant_theorique, montant_reel, ecart et
      * ferme_le. Seule une session ouverte peut être fermée (409 sinon).
      *
-     * @param  array{rapprochements?: array<int, array{mode_de_paiement_id: int, montant_constate?: float|string|null}>, forcer?: bool, motif_forcage?: string|null, notes?: string|null}  $data
+     * Les notes servies non réglées bloquent, sauf report explicite
+     * (`reporter_impayes`, permission dédiée) : elles passent alors sur la
+     * prochaine session ordinaire du point de vente, avec leur motif.
+     *
+     * Une saisie différée se ferme à la date choisie (`date_fin`), sans
+     * comptage obligatoire, et seulement soldée : voir fermerDifferee().
+     *
+     * @param  array{rapprochements?: array<int, array{mode_de_paiement_id: int, montant_constate?: float|string|null}>, forcer?: bool, motif_forcage?: string|null, notes?: string|null, date_fin?: string|null, reporter_impayes?: bool, laisser_impayes?: bool, motif_report?: string|null, theorique_visible?: bool}  $data
      * @param  string|null  $userId  Signataire de la fermeture.
      *
      * @throws SessionCaisseException
@@ -314,15 +462,36 @@ class SessionCaisseService
             throw SessionCaisseException::dejaFermee($session->id);
         }
 
+        if ($session->estSaisieDifferee()) {
+            return $this->fermerDifferee($session, $data, $userId);
+        }
+
         // Une note servie non réglée est un impayé : le client a consommé et
         // n'a pas payé. Fermer par-dessus la rendrait orpheline — son argent ne
         // compterait dans le théorique d'aucune caisse, et l'impayé
         // disparaîtrait sans trace. Les notes encore en cours de service, elles,
         // ne bloquent pas : voir ouvrir(), qui les reporte.
         $impayees = $session->notesServiesNonReglees();
+        $reporter = (bool) ($data['reporter_impayes'] ?? false);
 
-        if ($impayees->isNotEmpty()) {
+        // Réservé à l'import des journées passées : les impayés restent à leur
+        // jour et se règlent plus tard. Jamais transmis par l'API.
+        $laisser = (bool) ($data['laisser_impayes'] ?? false);
+
+        if ($impayees->isNotEmpty() && ! $reporter && ! $laisser) {
             throw SessionCaisseException::notesNonReglees($session->id, $impayees->count());
+        }
+
+        // Une note entamée ne se reporte pas : son premier paiement compte
+        // dans CE tiroir, et la déplacer le ferait passer dans le suivant.
+        $entamees = $reporter
+            ? $impayees->filter(fn (CommandeClient $note): bool => $note->paiements()->exists())
+            : collect();
+
+        if ($entamees->isNotEmpty()) {
+            throw SessionCaisseException::reportPartiellementRegle(
+                $entamees->map(fn (CommandeClient $note): string => '#'.$note->id)->implode(', ')
+            );
         }
 
         // Le forçage passe outre le compte, jamais l'impayé : une note servie
@@ -331,7 +500,19 @@ class SessionCaisseService
             $this->assertTousLesContenantsComptes($session, $data['rapprochements'] ?? []);
         }
 
-        return DB::transaction(function () use ($session, $data, $userId): SessionCaisse {
+        return DB::transaction(function () use ($session, $data, $userId, $impayees, $reporter): SessionCaisse {
+            if ($reporter) {
+                foreach ($impayees as $note) {
+                    ImpayeReporte::query()->create([
+                        'commande_client_id' => $note->id,
+                        'session_caisse_id' => $session->id,
+                        'user_id' => $userId,
+                        'montant' => $note->montantDu(),
+                        'motif' => $data['motif_report'],
+                    ]);
+                }
+            }
+
             $tiroir = $this->figerRapprochements($session, $data['rapprochements'] ?? []);
 
             $session->montant_theorique = (float) $session->fonds_initial + $session->montantEnCaisse();
@@ -344,6 +525,7 @@ class SessionCaisseService
             // Le geste de fermeture fige l'écart : le signer complète la piste
             // d'audit, `user_id` ne désignant que l'ouverture.
             $session->ferme_par = $userId;
+            $session->fermeture_theorique_visible = (bool) ($data['theorique_visible'] ?? false);
             // Renseigné = la fermeture a été forcée. Les contenants non comptés
             // restent « non rapprochés », sans écart inventé.
             $session->motif_forcage = ($data['forcer'] ?? false) ? $data['motif_forcage'] : null;
@@ -365,6 +547,172 @@ class SessionCaisseService
                 'fermePar',
                 'rapprochements.modePaiement',
             ]);
+        });
+    }
+
+    /**
+     * Ferme une saisie différée à la date choisie.
+     *
+     * Elle doit être soldée : rien ne se reporte depuis le passé, le client a
+     * payé depuis. Le comptage est facultatif — personne ne peut recompter le
+     * tiroir d'hier ; un montant relevé sur la feuille de caisse peut être
+     * saisi, sinon l'écart reste « non rapproché ».
+     *
+     * @param  array{rapprochements?: array<int, array{mode_de_paiement_id: int, montant_constate?: float|string|null}>, notes?: string|null, date_fin?: string|null, reporter_impayes?: bool}  $data
+     *
+     * @throws SessionCaisseException
+     */
+    private function fermerDifferee(SessionCaisse $session, array $data, ?string $userId): SessionCaisse
+    {
+        if ($data['reporter_impayes'] ?? false) {
+            throw SessionCaisseException::reportImpossibleEnDifferee();
+        }
+
+        $restantes = $session->commandes()
+            ->whereIn('statut', [
+                StatutCommandeClient::Ouverte->value,
+                StatutCommandeClient::EnvoyeeEnCuisine->value,
+                StatutCommandeClient::Servie->value,
+            ])
+            ->count();
+
+        if ($restantes > 0) {
+            throw SessionCaisseException::differeeNonSoldee($session->id, $restantes);
+        }
+
+        $fin = Carbon::parse((string) $data['date_fin']);
+        $this->assertSansChevauchement((int) $session->caisse_id, $session->ouvert_le, $fin, $session->id);
+
+        return DB::transaction(function () use ($session, $data, $userId, $fin): SessionCaisse {
+            $tiroir = $this->figerRapprochements($session, $data['rapprochements'] ?? []);
+
+            $session->montant_theorique = (float) $session->fonds_initial + $session->montantEnCaisse();
+            $session->montant_reel = $tiroir;
+            $session->ecart = $tiroir === null ? null : $tiroir - $session->montant_theorique;
+            $session->ferme_le = $fin;
+            $session->ferme_par = $userId;
+            $session->fermeture_theorique_visible = (bool) ($data['theorique_visible'] ?? false);
+            $session->statut = StatutSessionCaisse::Fermee;
+
+            if (array_key_exists('notes', $data)) {
+                $session->notes = $data['notes'];
+            }
+
+            $session->save();
+
+            return $session->load([
+                'caisse.pointDeVente.site.parametreEtablissement',
+                'user',
+                'fermePar',
+                'rapprochements.modePaiement',
+            ]);
+        });
+    }
+
+    /**
+     * Refait les comptes d'une session fermée après la correction d'une vente
+     * ou le règlement d'un impayé. Le compté ne bouge jamais, seul l'attendu et
+     * l'écart suivent. Sans effet sur une session ouverte, calculée en direct.
+     */
+    public function recalculerFermeture(SessionCaisse $session): void
+    {
+        $session->refresh();
+
+        if ($session->estOuverte()) {
+            return;
+        }
+
+        $session->montant_theorique = (float) $session->fonds_initial + $session->montantEnCaisse();
+        $session->ecart = $session->montant_reel === null
+            ? null
+            : round((float) $session->montant_reel - (float) $session->montant_theorique, 2);
+        $session->save();
+
+        $rapprochements = $session->rapprochements()->get()->keyBy('mode_de_paiement_id');
+
+        foreach ($session->theoriqueParMode($rapprochements->keys()->all()) as $ligne) {
+            $rapprochement = $rapprochements->get($ligne['mode']->id);
+
+            if ($rapprochement === null) {
+                // Mode créé après la fermeture : une ligne seulement s'il a servi.
+                if ($ligne['theorique'] !== 0.0) {
+                    $session->rapprochements()->create([
+                        'mode_de_paiement_id' => $ligne['mode']->id,
+                        'montant_theorique' => $ligne['theorique'],
+                    ]);
+                }
+
+                continue;
+            }
+
+            $rapprochement->montant_theorique = $ligne['theorique'];
+            $rapprochement->ecart = $rapprochement->montant_constate === null
+                ? null
+                : round((float) $rapprochement->montant_constate - $ligne['theorique'], 2);
+            $rapprochement->save();
+        }
+    }
+
+    /**
+     * Supprime une session ouverte par erreur.
+     *
+     * Seulement si rien ne s'y est passé : aucun versement, aucun impayé
+     * reporté ou repris, et aucune note portant quoi que ce soit (ligne,
+     * paiement, remise). Les notes vides — une table ouverte puis oubliée —
+     * partent avec elle et rendent leur table si elles l'occupaient. Tout le
+     * reste est une trace qui se ferme, elle ne s'efface pas.
+     *
+     * @throws SessionCaisseException
+     */
+    public function supprimer(SessionCaisse $session): void
+    {
+        DB::transaction(function () use ($session): void {
+            $session = SessionCaisse::query()->lockForUpdate()->findOrFail($session->id);
+
+            if (! $session->estOuverte()) {
+                throw SessionCaisseException::suppressionImpossible($session->id, 'elle est déjà fermée');
+            }
+
+            if ($session->versements()->exists()) {
+                throw SessionCaisseException::suppressionImpossible($session->id, 'de l\'argent est sorti de son tiroir');
+            }
+
+            $impayes = ImpayeReporte::query()
+                ->where('session_caisse_id', $session->id)
+                ->orWhere('session_reprise_id', $session->id)
+                ->exists();
+
+            if (Paiement::query()->where('session_caisse_id', $session->id)->exists()) {
+                throw SessionCaisseException::suppressionImpossible($session->id, 'des impayés y ont été réglés');
+            }
+
+            if ($impayes) {
+                throw SessionCaisseException::suppressionImpossible($session->id, 'elle a repris des impayés reportés');
+            }
+
+            $notes = $session->commandes()->with('table')->get();
+            $garnies = $notes->filter(fn (CommandeClient $note): bool => $note->lignes()->exists()
+                || $note->paiements()->exists()
+                || $note->remises()->exists());
+
+            if ($garnies->isNotEmpty()) {
+                throw SessionCaisseException::suppressionImpossible(
+                    $session->id,
+                    'des notes portent des plats ou des paiements ('.$garnies->map(fn (CommandeClient $n): string => '#'.$n->id)->implode(', ').')'
+                );
+            }
+
+            foreach ($notes as $note) {
+                $table = $note->table;
+                $note->delete();
+
+                if (! $session->estSaisieDifferee() && $table !== null && $table->statut === StatutTable::Occupee) {
+                    $table->statut = StatutTable::Libre;
+                    $table->save();
+                }
+            }
+
+            $session->delete();
         });
     }
 }

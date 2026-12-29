@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\StatutCommandeClient;
 use App\Models\Annulation;
 use App\Models\CommandeClient;
+use App\Models\ImpayeReporte;
 use App\Models\Impression;
 use App\Models\Paiement;
 use App\Models\Remise;
@@ -60,6 +61,28 @@ class RapportFermetureService
                 ->get()
                 ->all(),
             'pourboires_par_serveur' => $session->pourboiresParServeur(),
+            // Notes servies non réglées que la fermeture a passées à la
+            // session suivante, et celles que cette session a reprises.
+            'impayes_reportes' => ImpayeReporte::query()
+                ->with(['commande', 'user'])
+                ->where('session_caisse_id', $session->id)
+                ->orderBy('id')
+                ->get()
+                ->all(),
+            'impayes_repris' => ImpayeReporte::query()
+                ->with(['commande', 'session'])
+                ->where('session_reprise_id', $session->id)
+                ->orderBy('id')
+                ->get()
+                ->all(),
+            // Argent entré dans cette caisse pour des notes d'autres sessions :
+            // il explique un encaissé supérieur au chiffre d'affaires.
+            'impayes_regles' => Paiement::query()
+                ->with(['commande', 'modePaiement'])
+                ->where('session_caisse_id', $session->id)
+                ->orderBy('id')
+                ->get()
+                ->all(),
             'gestes' => $this->gestesSensibles($session),
         ];
     }
@@ -98,7 +121,7 @@ class RapportFermetureService
         return Paiement::query()
             ->join('commandes_client as cc', 'cc.id', '=', 'paiements.commande_client_id')
             ->join('modes_de_paiement as mdp', 'mdp.id', '=', 'paiements.mode_de_paiement_id')
-            ->where('cc.session_caisse_id', $session->id)
+            ->recusPar($session->id)
             ->groupBy('mdp.id', 'mdp.libelle', 'mdp.compte_en_caisse', 'mdp.ordre')
             ->orderByDesc('mdp.compte_en_caisse')
             ->orderBy('mdp.ordre')

@@ -9,8 +9,13 @@ use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\SessionCaisse\FermerSessionCaisseRequest;
 use App\Http\Requests\SessionCaisse\OuvrirSessionCaisseRequest;
+use App\Http\Requests\SessionCaisse\OuvrirSessionDiffereeRequest;
+use App\Http\Requests\SessionCaisse\SaisirNoteDiffereeRequest;
+use App\Http\Requests\SessionCaisse\VenteRapideRequest;
+use App\Http\Resources\CommandeClientResource;
 use App\Http\Resources\SessionCaisseResource;
 use App\Models\SessionCaisse;
+use App\Services\SaisieDiffereeService;
 use App\Services\SessionCaisseService;
 use App\Support\SitePerimetre;
 use Illuminate\Database\Eloquent\Builder;
@@ -83,6 +88,65 @@ class SessionCaisseController extends Controller
         );
     }
 
+    /**
+     * Ouvre une session de rattrapage à une date passée.
+     */
+    public function ouvrirDifferee(OuvrirSessionDiffereeRequest $request): JsonResponse
+    {
+        $session = $this->service->ouvrirDifferee($request->validated(), $request->user()->id);
+
+        return ApiResponse::created(
+            new SessionCaisseResource($session),
+            'Saisie différée ouverte.'
+        );
+    }
+
+    /**
+     * Saisie rapide : une note de rattrapage ouverte, servie, réglée et
+     * encaissée en un seul envoi.
+     */
+    public function saisirNoteDifferee(
+        SaisirNoteDiffereeRequest $request,
+        SessionCaisse $session,
+        SaisieDiffereeService $saisie,
+    ): JsonResponse {
+        $commande = $saisie->saisirNote($session, $request->validated(), $request->user()->id);
+
+        return ApiResponse::created(
+            new CommandeClientResource($commande->load(['table', 'sessionCaisse', 'lignes.produit', 'paiements.modePaiement'])),
+            'Note saisie et encaissée.'
+        );
+    }
+
+    /**
+     * Vente rapide en plein service : note envoyée en cuisine et réglée
+     * d'avance ; elle s'encaisse d'elle-même une fois servie.
+     */
+    public function venteRapide(
+        VenteRapideRequest $request,
+        SessionCaisse $session,
+        SaisieDiffereeService $saisie,
+    ): JsonResponse {
+        $commande = $saisie->venteRapide($session, $request->validated(), $request->user()->id);
+
+        return ApiResponse::created(
+            new CommandeClientResource($commande),
+            'Vente enregistrée et réglée : elle part en cuisine.'
+        );
+    }
+
+    /**
+     * Supprime une session ouverte par erreur, vide de toute opération.
+     */
+    public function destroy(SessionCaisse $session): JsonResponse
+    {
+        $this->authorize('delete', $session);
+
+        $this->service->supprimer($session);
+
+        return ApiResponse::deleted('Session de caisse supprimée.');
+    }
+
     public function show(SessionCaisse $session): JsonResponse
     {
         $this->authorize('view', $session);
@@ -112,7 +176,9 @@ class SessionCaisseController extends Controller
     {
         $this->authorize('consulterTheorique', $session);
 
-        if ($session->estOuverte() && $session->user_id === $request->user()->id) {
+        if ($session->estOuverte()
+            && $session->user_id === $request->user()->id
+            && ! $request->user()->can('voirTheoriqueEnFermant', $session)) {
             throw SessionCaisseException::theoriqueRefuseAuPorteur($session->id);
         }
 
@@ -127,7 +193,12 @@ class SessionCaisseController extends Controller
      */
     public function fermer(FermerSessionCaisseRequest $request, SessionCaisse $session): JsonResponse
     {
-        $session = $this->service->fermer($session, $request->validated(), $request->user()->id);
+        $data = [
+            ...$request->validated(),
+            'theorique_visible' => $request->user()->can('voirTheoriqueEnFermant', $session),
+        ];
+
+        $session = $this->service->fermer($session, $data, $request->user()->id);
 
         return ApiResponse::updated(
             new SessionCaisseResource($session),

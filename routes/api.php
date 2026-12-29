@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\CarteProduitController;
 use App\Http\Controllers\Api\CatalogueFournisseurController;
 use App\Http\Controllers\Api\CommandeClientController;
 use App\Http\Controllers\Api\CommandeFournisseurController;
+use App\Http\Controllers\Api\CorrectionVenteController;
 use App\Http\Controllers\Api\DepenseController;
 use App\Http\Controllers\Api\FicheTechniqueController;
 use App\Http\Controllers\Api\FournisseurController;
@@ -50,6 +51,7 @@ use App\Http\Controllers\Api\StockController;
 use App\Http\Controllers\Api\TableSalleController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\VersementController;
+use App\Http\Middleware\HorlogeSaisieDifferee;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth')->group(function () {
@@ -208,8 +210,11 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Module Salle — Sessions de caisse (ouverture/fermeture).
     Route::apiResource('sessions-caisse', SessionCaisseController::class)
-        ->only(['index', 'store', 'show'])
+        ->only(['index', 'store', 'show', 'destroy'])
         ->parameters(['sessions-caisse' => 'session']);
+    // Rattrapage : une session ouverte à une date passée, sous permission dédiée.
+    Route::post('sessions-caisse/differee', [SessionCaisseController::class, 'ouvrirDifferee'])
+        ->name('sessions-caisse.differee');
     Route::post('sessions-caisse/{session}/fermer', [SessionCaisseController::class, 'fermer'])
         ->name('sessions-caisse.fermer');
     // Ce que le tiroir devrait contenir MAINTENANT. Sous permission dédiée, et
@@ -228,85 +233,107 @@ Route::middleware('auth:sanctum')->group(function () {
         ->name('sessions-caisse.rapport-fermeture');
 
     // Module Salle — Commandes client + KDS + déstockage à la vente.
-    Route::apiResource('commandes-client', CommandeClientController::class)
-        ->only(['index', 'store', 'show'])
-        ->parameters(['commandes-client' => 'commande']);
-    Route::get('commandes-client/{commande}/pdf', [PdfController::class, 'factureClient'])
-        ->name('commandes-client.pdf');
-    Route::get('commandes-client/{commande}/addition', [PdfController::class, 'additionClient'])
-        ->name('commandes-client.addition');
-    Route::get('commandes-client/{commande}/recu', [PdfController::class, 'recuClient'])
-        ->name('commandes-client.recu');
-    Route::post('commandes-client/{commande}/lignes', [CommandeClientController::class, 'ajouterLigne'])
-        ->name('commandes-client.lignes.store');
-    Route::post('commandes-client/{commande}/envoyer-en-cuisine', [CommandeClientController::class, 'envoyerEnCuisine'])
-        ->name('commandes-client.envoyer-en-cuisine');
-    // Annonce au pass : gouvernée par `commande_client.marquer_pret`, et non par
-    // `update` comme le service. C'est ce qui permet un rôle cuisine qui annonce
-    // sans pouvoir modifier ni servir les notes de salle.
-    Route::post('commandes-client/{commande}/marquer-pret', [CommandeClientController::class, 'marquerPret'])
-        ->name('commandes-client.marquer-pret');
-    Route::post('commandes-client/{commande}/annuler-pret', [CommandeClientController::class, 'annulerPret'])
-        ->name('commandes-client.annuler-pret');
-    Route::post('commandes-client/{commande}/servir', [CommandeClientController::class, 'servir'])
-        ->name('commandes-client.servir');
-    Route::put('commandes-client/{commande}/appartement', [CommandeClientController::class, 'definirAppartement'])
-        ->name('commandes-client.appartement');
-    Route::post('commandes-client/{commande}/encaisser', [CommandeClientController::class, 'encaisser'])
-        ->name('commandes-client.encaisser');
-    // Bons de cuisine : en lecture seule, ils naissent de l'envoi et de l'annulation.
-    Route::get('commandes-client/{commande}/bons-cuisine', [BonCuisineController::class, 'index'])
-        ->name('commandes-client.bons-cuisine.index');
-    Route::get('bons-cuisine/{bon_cuisine}', [BonCuisineController::class, 'show'])
-        ->name('bons-cuisine.show');
-    Route::get('bons-cuisine/{bon_cuisine}/pdf', [BonCuisineController::class, 'imprimer'])
-        ->name('bons-cuisine.pdf');
-    // La file de la caisse, et son impression en lot.
-    Route::get('points-de-vente/{point_de_vente}/bons-cuisine', [BonCuisineController::class, 'pointDeVente'])
-        ->name('points-de-vente.bons-cuisine.index');
-    Route::get('points-de-vente/{point_de_vente}/bons-cuisine/pdf', [BonCuisineController::class, 'imprimerLot'])
-        ->name('points-de-vente.bons-cuisine.pdf');
-    Route::get('kds/{point_de_vente}', [CommandeClientController::class, 'kds'])
-        ->name('kds.index');
-    // Le pendant salle du KDS : ce qui est prêt et attend d'être emporté.
-    Route::get('pass/{point_de_vente}', [CommandeClientController::class, 'pass'])
-        ->name('pass.index');
+    // Une note en saisie différée est datée à l'ouverture de sa session, et
+    // réservée aux habilités du rattrapage : voir HorlogeSaisieDifferee.
+    // Vente rapide en plein service : note envoyée en cuisine, réglée d'avance.
+    Route::post('sessions-caisse/{session}/ventes-rapides', [SessionCaisseController::class, 'venteRapide'])
+        ->name('sessions-caisse.ventes-rapides');
 
-    // Services de cuisine — le pendant brigade de la session de caisse, et
-    // INDÉPENDANT d'elle : un point de vente porte plusieurs caisses pour une
-    // seule cuisine, et la brigade travaille avant la première ouverture de
-    // caisse comme après la dernière fermeture.
-    Route::get('sessions-cuisine', [SessionCuisineController::class, 'index'])
-        ->name('sessions-cuisine.index');
-    Route::post('sessions-cuisine', [SessionCuisineController::class, 'store'])
-        ->name('sessions-cuisine.store');
-    Route::get('sessions-cuisine/{session_cuisine}', [SessionCuisineController::class, 'show'])
-        ->name('sessions-cuisine.show');
-    Route::post('sessions-cuisine/{session_cuisine}/fermer', [SessionCuisineController::class, 'fermer'])
-        ->name('sessions-cuisine.fermer');
-    // Ce que la brigade a produit : la raison d'être du module.
-    Route::get('sessions-cuisine/{session_cuisine}/production', [SessionCuisineController::class, 'production'])
-        ->name('sessions-cuisine.production');
-    // Qui peut être inscrit à une brigade. Lecture minimale, gouvernée par
-    // `poste_cuisine.view` : composer une équipe relève de l'organisation du
-    // pass, pas de l'administration du personnel — le chef n'a pas
-    // `utilisateur.view` et se retrouvait en 403 sur son propre écran.
-    Route::get('points-de-vente/{point_de_vente}/personnel', [SessionCuisineController::class, 'personnel'])
-        ->name('points-de-vente.personnel');
+    Route::middleware(HorlogeSaisieDifferee::class)->group(function (): void {
+        // Saisie rapide d'une note complète dans une saisie différée.
+        Route::post('sessions-caisse/{session}/notes-differees', [SessionCaisseController::class, 'saisirNoteDifferee'])
+            ->name('sessions-caisse.notes-differees');
+        Route::apiResource('commandes-client', CommandeClientController::class)
+            ->only(['index', 'store', 'show'])
+            ->parameters(['commandes-client' => 'commande']);
+        Route::get('commandes-client/{commande}/pdf', [PdfController::class, 'factureClient'])
+            ->name('commandes-client.pdf');
+        Route::get('commandes-client/{commande}/addition', [PdfController::class, 'additionClient'])
+            ->name('commandes-client.addition');
+        Route::get('commandes-client/{commande}/recu', [PdfController::class, 'recuClient'])
+            ->name('commandes-client.recu');
+        Route::post('commandes-client/{commande}/lignes', [CommandeClientController::class, 'ajouterLigne'])
+            ->name('commandes-client.lignes.store');
+        Route::post('commandes-client/{commande}/envoyer-en-cuisine', [CommandeClientController::class, 'envoyerEnCuisine'])
+            ->name('commandes-client.envoyer-en-cuisine');
+        // Annonce au pass : gouvernée par `commande_client.marquer_pret`, et non par
+        // `update` comme le service. C'est ce qui permet un rôle cuisine qui annonce
+        // sans pouvoir modifier ni servir les notes de salle.
+        Route::post('commandes-client/{commande}/marquer-pret', [CommandeClientController::class, 'marquerPret'])
+            ->name('commandes-client.marquer-pret');
+        Route::post('commandes-client/{commande}/annuler-pret', [CommandeClientController::class, 'annulerPret'])
+            ->name('commandes-client.annuler-pret');
+        Route::post('commandes-client/{commande}/servir', [CommandeClientController::class, 'servir'])
+            ->name('commandes-client.servir');
+        Route::put('commandes-client/{commande}/appartement', [CommandeClientController::class, 'definirAppartement'])
+            ->name('commandes-client.appartement');
+        Route::post('commandes-client/{commande}/encaisser', [CommandeClientController::class, 'encaisser'])
+            ->name('commandes-client.encaisser');
+        // Bons de cuisine : en lecture seule, ils naissent de l'envoi et de l'annulation.
+        Route::get('commandes-client/{commande}/bons-cuisine', [BonCuisineController::class, 'index'])
+            ->name('commandes-client.bons-cuisine.index');
+        Route::get('bons-cuisine/{bon_cuisine}', [BonCuisineController::class, 'show'])
+            ->name('bons-cuisine.show');
+        Route::get('bons-cuisine/{bon_cuisine}/pdf', [BonCuisineController::class, 'imprimer'])
+            ->name('bons-cuisine.pdf');
+        // La file de la caisse, et son impression en lot.
+        Route::get('points-de-vente/{point_de_vente}/bons-cuisine', [BonCuisineController::class, 'pointDeVente'])
+            ->name('points-de-vente.bons-cuisine.index');
+        Route::get('points-de-vente/{point_de_vente}/bons-cuisine/pdf', [BonCuisineController::class, 'imprimerLot'])
+            ->name('points-de-vente.bons-cuisine.pdf');
+        Route::get('kds/{point_de_vente}', [CommandeClientController::class, 'kds'])
+            ->name('kds.index');
+        // Le pendant salle du KDS : ce qui est prêt et attend d'être emporté.
+        Route::get('pass/{point_de_vente}', [CommandeClientController::class, 'pass'])
+            ->name('pass.index');
 
-    // Module Salle — Lot C-2 : paiements, remises, annulations.
-    Route::post('commandes-client/{commande}/paiements', [PaiementController::class, 'store'])
-        ->name('commandes-client.paiements.store');
-    Route::post('commandes-client/{commande}/remises', [RemiseController::class, 'store'])
-        ->name('commandes-client.remises.store');
-    // Abandon d'une commande jamais garnie : suppression sèche, sans motif.
-    // L'annulation motivée reste la seule issue dès qu'elle a porté quelque chose.
-    Route::delete('commandes-client/{commande}', [CommandeClientController::class, 'destroy'])
-        ->name('commandes-client.destroy');
-    Route::post('commandes-client/{commande}/annuler', [AnnulationController::class, 'annulerCommande'])
-        ->name('commandes-client.annuler');
-    Route::delete('commandes-client/{commande}/lignes/{ligne}', [AnnulationController::class, 'annulerLigne'])
-        ->name('commandes-client.lignes.annuler');
+        // Services de cuisine — le pendant brigade de la session de caisse, et
+        // INDÉPENDANT d'elle : un point de vente porte plusieurs caisses pour une
+        // seule cuisine, et la brigade travaille avant la première ouverture de
+        // caisse comme après la dernière fermeture.
+        Route::get('sessions-cuisine', [SessionCuisineController::class, 'index'])
+            ->name('sessions-cuisine.index');
+        Route::post('sessions-cuisine', [SessionCuisineController::class, 'store'])
+            ->name('sessions-cuisine.store');
+        Route::get('sessions-cuisine/{session_cuisine}', [SessionCuisineController::class, 'show'])
+            ->name('sessions-cuisine.show');
+        Route::post('sessions-cuisine/{session_cuisine}/fermer', [SessionCuisineController::class, 'fermer'])
+            ->name('sessions-cuisine.fermer');
+        // Ce que la brigade a produit : la raison d'être du module.
+        Route::get('sessions-cuisine/{session_cuisine}/production', [SessionCuisineController::class, 'production'])
+            ->name('sessions-cuisine.production');
+        // Qui peut être inscrit à une brigade. Lecture minimale, gouvernée par
+        // `poste_cuisine.view` : composer une équipe relève de l'organisation du
+        // pass, pas de l'administration du personnel — le chef n'a pas
+        // `utilisateur.view` et se retrouvait en 403 sur son propre écran.
+        Route::get('points-de-vente/{point_de_vente}/personnel', [SessionCuisineController::class, 'personnel'])
+            ->name('points-de-vente.personnel');
+
+        // Module Salle — Lot C-2 : paiements, remises, annulations.
+        Route::post('commandes-client/{commande}/paiements', [PaiementController::class, 'store'])
+            ->name('commandes-client.paiements.store');
+        Route::post('commandes-client/{commande}/remises', [RemiseController::class, 'store'])
+            ->name('commandes-client.remises.store');
+        // Abandon d'une commande jamais garnie : suppression sèche, sans motif.
+        // L'annulation motivée reste la seule issue dès qu'elle a porté quelque chose.
+        Route::delete('commandes-client/{commande}', [CommandeClientController::class, 'destroy'])
+            ->name('commandes-client.destroy');
+        Route::post('commandes-client/{commande}/annuler', [AnnulationController::class, 'annulerCommande'])
+            ->name('commandes-client.annuler');
+        Route::delete('commandes-client/{commande}/lignes/{ligne}', [AnnulationController::class, 'annulerLigne'])
+            ->name('commandes-client.lignes.annuler');
+    });
+
+    // Ventes passées : corriger, annuler, ou encaisser un impayé d'une session
+    // fermée. Hors du groupe ci-dessus : la correction date elle-même ses gestes.
+    Route::get('commandes-client/{commande}/corrections', [CorrectionVenteController::class, 'index'])
+        ->name('commandes-client.corrections.index');
+    Route::post('commandes-client/{commande}/corriger', [CorrectionVenteController::class, 'corriger'])
+        ->name('commandes-client.corriger');
+    Route::post('commandes-client/{commande}/annuler-vente', [CorrectionVenteController::class, 'annuler'])
+        ->name('commandes-client.annuler-vente');
+    Route::post('commandes-client/{commande}/regler-impaye', [CorrectionVenteController::class, 'reglerImpaye'])
+        ->name('commandes-client.regler-impaye');
 
     // Relecture des remises et des annulations, en lecture seule et paginée.
     // `remise.view` et `annulation.view` existaient au catalogue, et leurs

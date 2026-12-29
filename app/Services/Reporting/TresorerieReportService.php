@@ -109,6 +109,8 @@ class TresorerieReportService
             ->join('points_de_vente as pdv', 'pdv.id', '=', 'c.point_de_vente_id')
             ->leftJoin('users as u', 'u.id', '=', 's.user_id')
             ->where('s.statut', StatutSessionCaisse::Ouverte->value)
+            // Une saisie différée ne tient aucun argent aujourd'hui.
+            ->where('s.saisie_differee', false)
             ->when($siteIds !== null, fn (Builder $q) => $q->whereIn('pdv.site_id', $siteIds))
             ->orderBy('pdv.site_id')
             ->orderBy('c.id')
@@ -138,10 +140,10 @@ class TresorerieReportService
         return DB::table('paiements as p')
             ->join('commandes_client as cc', 'cc.id', '=', 'p.commande_client_id')
             ->join('modes_de_paiement as m', 'm.id', '=', 'p.mode_de_paiement_id')
-            ->whereIn('cc.session_caisse_id', $sessionIds)
+            ->whereIn(DB::raw('COALESCE(p.session_caisse_id, cc.session_caisse_id)'), $sessionIds)
             ->where('m.compte_en_caisse', $enTiroir)
-            ->groupBy('cc.session_caisse_id')
-            ->selectRaw('cc.session_caisse_id, SUM(p.montant + p.pourboire) as total')
+            ->groupByRaw('COALESCE(p.session_caisse_id, cc.session_caisse_id)')
+            ->selectRaw('COALESCE(p.session_caisse_id, cc.session_caisse_id) as session_caisse_id, SUM(p.montant + p.pourboire) as total')
             ->pluck('total', 'session_caisse_id')
             ->map(fn ($total): float => round((float) $total, 2))
             ->all();
@@ -159,9 +161,9 @@ class TresorerieReportService
 
         return DB::table('paiements as p')
             ->join('commandes_client as cc', 'cc.id', '=', 'p.commande_client_id')
-            ->whereIn('cc.session_caisse_id', $sessionIds)
-            ->groupBy('cc.session_caisse_id')
-            ->selectRaw('cc.session_caisse_id, SUM(p.pourboire) as total')
+            ->whereIn(DB::raw('COALESCE(p.session_caisse_id, cc.session_caisse_id)'), $sessionIds)
+            ->groupByRaw('COALESCE(p.session_caisse_id, cc.session_caisse_id)')
+            ->selectRaw('COALESCE(p.session_caisse_id, cc.session_caisse_id) as session_caisse_id, SUM(p.pourboire) as total')
             ->pluck('total', 'session_caisse_id')
             ->map(fn ($total): float => round((float) $total, 2))
             ->all();
@@ -203,17 +205,20 @@ class TresorerieReportService
             ->join('caisses as c', 'c.id', '=', 's.caisse_id')
             ->join('points_de_vente as pdv', 'pdv.id', '=', 'c.point_de_vente_id')
             ->where('s.statut', StatutSessionCaisse::Fermee->value)
+            ->where('s.saisie_differee', false)
             ->when($siteIds !== null, fn (Builder $q) => $q->whereIn('pdv.site_id', $siteIds))
             // Une caisse qui a rouvert n'a plus de reliquat : son argent est
             // reparti dans la session en cours, déjà comptée plus haut.
             ->whereNotExists(fn (Builder $q) => $q->from('sessions_caisse as o')
                 ->whereColumn('o.caisse_id', 's.caisse_id')
                 ->where('o.statut', StatutSessionCaisse::Ouverte->value)
+                ->where('o.saisie_differee', false)
             )
             // La dernière fermée de chaque caisse, et elle seule.
             ->whereNotExists(fn (Builder $q) => $q->from('sessions_caisse as plus_recente')
                 ->whereColumn('plus_recente.caisse_id', 's.caisse_id')
                 ->where('plus_recente.statut', StatutSessionCaisse::Fermee->value)
+                ->where('plus_recente.saisie_differee', false)
                 ->whereColumn('plus_recente.id', '>', 's.id')
             )
             ->selectRaw(

@@ -247,6 +247,38 @@ describe('import des ventes', function (): void {
             ->and((float) CommandeClient::query()->whereDate('date_heure', '2026-11-17')->sole()->montant_total)->toBe(5000.0);
     });
 
+    it('garde les impayés à leur jour et fait entrer l\'argent au jour du règlement', function (): void {
+        $dossier = dossierVentes(['a.csv' => [
+            ['2026-12-23', 'pdj', 1, '2A', 'Formule classique', 1, 5000, 'compris', 1],
+            ['2026-12-23', 'pdj', 1, '2A', 'Formule gourmande', 2, 7500, 'paye_le:2026-12-26', 2],
+            ['2026-12-23', 'soir', 1, '2B', 'Burger', 1, 8500, 'impaye', 3],
+            ['2026-12-26', 'midi', 1, 'Mme Rose', 'Coca', 1, 2000, 'virement', 4],
+            ['2026-12-26', 'midi', 2, '3A', 'Coca', 1, 2000, 'carte', 5],
+        ]]);
+
+        artisan('inresto:ventes-differees:importer', ['--dossier' => $dossier])->assertSuccessful();
+
+        [$le23, $le26] = SessionCaisse::query()->orderBy('ouvert_le')->get()->all();
+        $notes = CommandeClient::query()->orderBy('id')->get();
+
+        expect($le23->estOuverte())->toBeFalse()
+            ->and((float) $le23->montant_theorique)->toBe(0.0)
+            ->and((float) $le26->montant_theorique)->toBe(15000.0)
+            ->and($notes[0]->statut)->toBe(StatutCommandeClient::Encaissee)
+            ->and($notes[0]->session_caisse_id)->toBe($le23->id)
+            ->and($notes[0]->encaisse_le->toDateString())->toBe('2026-12-26')
+            ->and($notes[1]->statut)->toBe(StatutCommandeClient::Servie)
+            ->and($notes[1]->resteAPayer())->toBe(8500.0)
+            ->and(ModeDePaiement::query()->whereIn('libelle', ['Virement', 'Carte bancaire'])->where('compte_en_caisse', false)->count())->toBe(2);
+    });
+
+    it('refuse un règlement à une date qui n\'est pas importée', function (): void {
+        $dossier = dossierVentes(['a.csv' => [['2026-12-23', 'pdj', 1, '2A', 'Coca', 1, 2000, 'paye_le:2026-12-26', 1]]]);
+
+        artisan('inresto:ventes-differees:importer', ['--dossier' => $dossier])->assertFailed();
+        expect(CommandeClient::query()->count())->toBe(0);
+    });
+
     it('n\'écrit rien en simulation', function (): void {
         $dossier = dossierVentes(['a.csv' => [['2026-11-16', 'soir', 1, '7A3', 'Heineken', 1, 2500, 'paye', 20]]]);
         $produits = Produit::query()->count();

@@ -63,7 +63,11 @@ class CommandeClientService
             throw CommandeClientException::tableArchivee($table->id);
         }
 
-        if (! in_array($table->statut, [StatutTable::Libre, StatutTable::Reservee], true)) {
+        // Saisie différée : la note rattrape un repas passé. La table d'aujourd'hui
+        // peut être occupée, et la note ne doit ni l'occuper ni la libérer.
+        $differee = $session->estSaisieDifferee();
+
+        if (! $differee && ! in_array($table->statut, [StatutTable::Libre, StatutTable::Reservee], true)) {
             throw CommandeClientException::tableIndisponible($table->id);
         }
 
@@ -77,10 +81,11 @@ class CommandeClientService
 
         $this->assertPeutUtiliserSession($userId, (int) $table->pointDeVente->site_id);
 
-        return DB::transaction(function () use ($table, $data, $userId): CommandeClient {
-            $existeCommandeActive = CommandeClient::query()
+        return DB::transaction(function () use ($table, $data, $userId, $differee): CommandeClient {
+            $existeCommandeActive = ! $differee && CommandeClient::query()
                 ->where('table_id', $table->id)
                 ->whereIn('statut', [StatutCommandeClient::Ouverte->value, StatutCommandeClient::EnvoyeeEnCuisine->value])
+                ->whereHas('sessionCaisse', fn ($session) => $session->where('saisie_differee', false))
                 ->lockForUpdate()
                 ->exists();
 
@@ -104,8 +109,10 @@ class CommandeClientService
             $commande->date_heure = now();
             $commande->save();
 
-            $table->statut = StatutTable::Occupee;
-            $table->save();
+            if (! $differee) {
+                $table->statut = StatutTable::Occupee;
+                $table->save();
+            }
 
             return $commande->load(['table', 'sessionCaisse', 'lignes.produit']);
         });
@@ -187,7 +194,7 @@ class CommandeClientService
             // alors sans être imputée à une équipe — signaler vaut mieux
             // qu'empêcher de servir.
             $commande->loadMissing('table');
-            $sessionCuisine = $commande->table === null
+            $sessionCuisine = $commande->table === null || $commande->estEnSaisieDifferee()
                 ? null
                 : $this->sessionsCuisine->sessionOuvertePour((int) $commande->table->point_de_vente_id);
 
@@ -201,6 +208,12 @@ class CommandeClientService
 
             $this->recalculerMontantTotal($commande);
             $this->rafraichirStatut($commande);
+
+            // Saisie différée : le repas a déjà été mangé. « Envoyer » valide
+            // les plats et les sert d'un même geste — le déstockage compris.
+            if ($commande->estEnSaisieDifferee()) {
+                return $this->servir($commande, $userId);
+            }
 
             return $commande->load(['table', 'sessionCaisse', 'lignes.produit']);
         });
@@ -350,6 +363,13 @@ class CommandeClientService
 
             $this->rafraichirStatut($commande);
 
+            // Vente rapide : réglée d'avance, elle n'attendait que son service
+            // pour se clore. Une note jamais réglée n'a aucun paiement ici.
+            $commande->refresh();
+            if ($commande->estServie() && $commande->paiements()->exists() && $commande->resteAPayer() <= 0) {
+                return $this->encaisser($commande, $userId);
+            }
+
             return $commande->load(['table', 'sessionCaisse', 'lignes.produit']);
         });
     }
@@ -382,7 +402,9 @@ class CommandeClientService
             $commande->save();
 
             $commande->loadMissing('table');
-            $this->tables->changerStatut($commande->table, StatutTable::ADebarrasser);
+            if (! $commande->estEnSaisieDifferee()) {
+                $this->tables->changerStatut($commande->table, StatutTable::ADebarrasser);
+            }
 
             return $commande->load(['table', 'sessionCaisse', 'lignes.produit', 'paiements.modePaiement', 'remises']);
         });
@@ -405,7 +427,7 @@ class CommandeClientService
         }
 
         DB::transaction(function () use ($commande): void {
-            $commande->loadMissing('table');
+            $commande->loadMissing(['table', 'sessionCaisse']);
             $table = $commande->table;
 
             $commande->delete();
@@ -413,7 +435,7 @@ class CommandeClientService
             // La table n'est rendue que si elle était occupée PAR cette
             // commande : un statut posé à la main (réservée, à débarrasser) ne
             // doit pas être écrasé par un abandon.
-            if ($table !== null && $table->statut === StatutTable::Occupee) {
+            if ($table !== null && $table->statut === StatutTable::Occupee && ! $commande->estEnSaisieDifferee()) {
                 $this->tables->changerStatut($table, StatutTable::Libre);
             }
         });
@@ -423,7 +445,7 @@ class CommandeClientService
      * Déstocke une ligne via sa fiche technique active. Sans fiche active :
      * journalise et n'effectue aucun mouvement (pas de blocage).
      */
-    private function destockerLigne(LigneCommandeClient $ligne, int $commandeId, int $siteId, string $userId): void
+    public function destockerLigne(LigneCommandeClient $ligne, int $commandeId, int $siteId, string $userId): void
     {
         $fiche = FicheTechnique::query()
             ->where('produit_id', $ligne->produit_id)

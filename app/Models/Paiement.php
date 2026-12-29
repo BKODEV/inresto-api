@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Database\Factories\PaiementFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -30,6 +31,7 @@ class Paiement extends Model
 
     protected $fillable = [
         'commande_client_id',
+        'session_caisse_id',
         'mode_de_paiement_id',
         'user_id',
         'montant',
@@ -48,6 +50,27 @@ class Paiement extends Model
     public function commande(): BelongsTo
     {
         return $this->belongsTo(CommandeClient::class, 'commande_client_id');
+    }
+
+    /** Session qui a reçu l'argent quand ce n'est pas celle de la note (impayé réglé plus tard). */
+    public function sessionCaisse(): BelongsTo
+    {
+        return $this->belongsTo(SessionCaisse::class);
+    }
+
+    /**
+     * Paiements entrés dans la caisse de cette session : ceux de ses notes, et
+     * les impayés d'autres sessions réglés ici.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeRecusPar(Builder $query, int $sessionId): void
+    {
+        $query->where(fn (Builder $q) => $q
+            ->where('paiements.session_caisse_id', $sessionId)
+            ->orWhere(fn (Builder $ordinaire) => $ordinaire
+                ->whereNull('paiements.session_caisse_id')
+                ->whereHas('commande', fn (Builder $commande) => $commande->where('session_caisse_id', $sessionId))));
     }
 
     public function modePaiement(): BelongsTo

@@ -1,0 +1,158 @@
+date;service;note;client;libelle;quantite;prix_unitaire;reglement;ligne_source
+2026-12-19;pdj;1;1B;"Formule classique";1;5000;compris;1
+2026-12-19;pdj;1;1B;"Formule classique";1;5000;paye;2
+2026-12-19;pdj;2;Nesil;"Formule classique";1;5000;paye;3
+2026-12-19;pdj;3;3A;"Formule classique";1;5000;compris;4
+2026-12-19;pdj;4;4B;"Formule classique";1;5000;compris;5
+2026-12-19;soir;1;"Client non précisé";"Secret du canari";2;9000;paye;6
+2026-12-19;soir;1;"Client non précisé";"Filet de bar";2;12000;paye;7
+2026-12-19;soir;1;"Client non précisé";Lasagne;1;9000;paye;8
+2026-12-19;soir;1;"Client non précisé";Orangina;1;2000;paye;9
+2026-12-20;pdj;1;1B;"Formule classique";1;5000;compris;10
+2026-12-20;pdj;2;2B;"Formule classique";1;5000;compris;11
+2026-12-20;pdj;2;2B;"Formule gourmande";2;7500;paye;12
+2026-12-20;pdj;3;3B;"Formule classique";1;5000;compris;13
+2026-12-20;pdj;3;3B;"Formule gourmande";2;7500;paye;14
+2026-12-20;pdj;3;3B;"Sup gourmande";1;2500;paye;15
+2026-12-20;pdj;4;5B;"Formule classique";1;5000;compris;16
+2026-12-20;pdj;4;5B;"Formule classique";1;5000;paye;17
+2026-12-20;pdj;5;6B1;"Formule classique";1;5000;compris;18
+2026-12-20;pdj;6;6B2;"Formule classique";1;5000;compris;19
+2026-12-20;pdj;7;4B;"Formule classique";1;5000;compris;20
+2026-12-20;soir;1;"Client de visite";Expresso;1;2500;paye;21
+2026-12-20;soir;1;"Client de visite";"Kirene premium";1;3000;paye;22
+2026-12-20;soir;1;"Client de visite";"Filet de boeuf";1;15000;paye;23
+2026-12-20;soir;1;"Client de visite";"Jack (verre)";1;5000;paye;24
+2026-12-20;soir;2;5A;Expresso;2;2500;paye;25
+2026-12-20;soir;3;2B;"Secret du canari";1;9000;paye;26
+2026-12-21;pdj;1;6B1;"Formule classique";1;5000;compris;27
+2026-12-21;pdj;2;5B;"Formule classique";1;5000;compris;28
+2026-12-21;pdj;2;5B;"Formule classique";1;5000;paye;29
+2026-12-21;pdj;3;1B;"Formule classique";1;5000;compris;30
+2026-12-21;pdj;4;2B;"Formule classique";1;5000;compris;31
+2026-12-21;pdj;4;2B;"Sup gourmande";1;2500;paye;32
+2026-12-21;pdj;4;2B;"Formule gourmande";2;7500;paye;33
+2026-12-21;pdj;5;3B;"Formule classique";1;5000;compris;34
+2026-12-21;pdj;5;3B;"Formule classique";2;5000;paye;35
+2026-12-21;pdj;6;7A1;"Formule classique";1;5000;compris;36
+2026-12-21;pdj;7;4B;"Formule classique";1;5000;compris;37
+2026-12-21;pdj;7;4B;"Formule gourmande";1;7500;paye;38
+2026-12-21;pdj;8;6A1;"Formule classique";1;5000;compris;39
+2026-12-21;pdj;9;"Client non précisé";"Jus de passion";1;4000;paye;40
+2026-12-21;soir;1;6A3;Kedjenou;3;9000;paye;41
+2026-12-21;soir;1;6A3;"Filet de bar";1;12000;paye;42
+2026-12-21;soir;1;6A3;Salade;1;9500;paye;43
+2026-12-21;soir;1;6A3;Schwepps;1;2500;paye;44
+2026-12-21;soir;1;6A3;Orangina;1;2500;paye;45
+2026-12-21;soir;1;6A3;"Jack (verre)";3;5000;paye;46
+2026-12-21;soir;1;6A3;Sanbitter;1;4000;paye;47
+2026-12-21;soir;1;6A3;"Verre Hennessy";1;5000;paye;48
+2026-12-21;soir;1;6A3;Thé;1;2500;paye;49
+2026-12-21;soir;2;"Mme Rose";Burger;1;8500;virement;50
+2026-12-21;soir;2;"Mme Rose";Orangina;1;2500;virement;51
+2026-12-21;soir;3;2B;Burger;2;8500;paye;52
+2026-12-21;soir;3;2B;Kedjenou;1;9000;paye;53
+2026-12-22;pdj;1;2A;"Formule classique";1;5000;compris;54
+2026-12-22;pdj;1;2A;"Sup gourmande";1;2500;paye;55
+2026-12-22;pdj;1;2A;"Formule gourmande";2;7500;paye;56
+2026-12-22;pdj;2;1B;"Formule classique";1;5000;compris;57
+2026-12-22;pdj;3;4B;"Formule classique";1;5000;compris;58
+2026-12-22;pdj;3;4B;"Eau pétillante";1;3500;paye_le:2026-12-28;59
+2026-12-22;pdj;3;4B;"Formule classique";1;5000;paye_le:2026-12-28;60
+2026-12-22;pdj;4;5B;"Formule classique";1;5000;compris;61
+2026-12-22;pdj;5;6A1;"Formule classique";1;5000;compris;62
+2026-12-22;pdj;5;6A1;Café;1;2500;paye;63
+2026-12-22;pdj;6;6B1;"Formule classique";1;5000;compris;64
+2026-12-22;midi;1;"Client ordinaire";"Oeuf en folie";1;4500;paye;65
+2026-12-22;midi;1;"Client ordinaire";"Secret du canari";1;9000;paye;66
+2026-12-22;midi;1;"Client ordinaire";"Kirene pétillante";1;3500;paye;67
+2026-12-22;soir;1;"6A1 et 7A1";"Secret du canari";2;9000;paye;68
+2026-12-22;soir;1;"6A1 et 7A1";"Supplément légumes";1;2000;paye;69
+2026-12-22;soir;1;"6A1 et 7A1";"Kirene premium";1;3000;paye;70
+2026-12-22;soir;2;"Client ordinaire";Bissap;2;2500;paye;71
+2026-12-22;soir;2;"Client ordinaire";Expresso;1;2500;paye;72
+2026-12-22;soir;3;"Mme Rose";"Plat du jour";1;9000;carte;73
+2026-12-22;soir;3;"Mme Rose";"Coca zéro";1;2000;carte;74
+2026-12-23;pdj;1;1B;"Formule classique";1;5000;compris;75
+2026-12-23;pdj;2;2A;"Formule classique";1;5000;compris;76
+2026-12-23;pdj;2;2A;"Formule gourmande";2;7500;paye_le:2026-12-26;77
+2026-12-23;pdj;3;4A;"Formule classique";1;5000;compris;78
+2026-12-23;pdj;3;4A;"Formule classique";1;5000;paye;79
+2026-12-23;pdj;4;7B2;"Formule classique";1;5000;compris;80
+2026-12-23;pdj;4;7B2;"Formule classique";1;5000;paye;81
+2026-12-23;pdj;5;5B;"Formule classique";1;5000;compris;82
+2026-12-23;pdj;5;5B;"Formule classique";1;5000;paye;83
+2026-12-23;pdj;6;"Mme Thalissa";"Formule classique";1;5000;paye;84
+2026-12-23;soir;1;"Client non précisé";"Burger du boucher";1;8500;paye;85
+2026-12-23;soir;1;"Client non précisé";"Filet de boeuf";1;15000;paye;86
+2026-12-23;soir;1;"Client non précisé";"Kirene premium";1;3000;paye;87
+2026-12-24;pdj;1;1B;"Formule classique";1;5000;compris;88
+2026-12-24;pdj;2;2B;"Formule classique";1;5000;compris;89
+2026-12-24;pdj;2;2B;"Formule gourmande";3;7500;paye;90
+2026-12-24;pdj;3;2A;"Formule classique";1;5000;compris;91
+2026-12-24;pdj;3;2A;"Formule gourmande";2;7500;paye_le:2026-12-26;92
+2026-12-24;pdj;4;6B;"Formule classique";1;5000;compris;93
+2026-12-24;pdj;5;5B;"Formule classique";1;5000;compris;94
+2026-12-24;pdj;6;4B;"Formule classique";1;5000;compris;95
+2026-12-24;pdj;7;3A;"Formule classique";1;5000;compris;96
+2026-12-24;pdj;7;3A;"Formule gourmande";1;7500;paye;97
+2026-12-24;pdj;8;"Mme Laetitia (personnel Innov)";Coca;1;2000;paye;98
+2026-12-25;pdj;1;1B;"Formule classique";1;5000;compris;99
+2026-12-25;pdj;2;4B;"Formule classique";1;5000;compris;100
+2026-12-25;pdj;3;5A;"Formule classique";1;5000;compris;101
+2026-12-25;pdj;3;5A;"Formule gourmande";2;7500;paye;102
+2026-12-25;pdj;4;2A;"Formule classique";1;5000;compris;103
+2026-12-25;pdj;4;2A;"Formule gourmande";1;7500;paye;104
+2026-12-25;pdj;5;3B;"Formule classique";1;5000;compris;105
+2026-12-25;pdj;5;3B;"Formule gourmande";3;7500;paye;106
+2026-12-25;pdj;5;3B;"Formule classique";1;5000;paye;107
+2026-12-25;pdj;6;6B2;"Formule classique";1;5000;compris;108
+2026-12-25;pdj;6;6B2;"Formule classique";1;5000;paye;109
+2026-12-25;midi;1;"Client non précisé";Escargot;1;8500;paye;110
+2026-12-25;midi;1;"Client non précisé";"Pommes sautées";1;2500;paye;111
+2026-12-26;pdj;1;6A3;"Formule classique";1;5000;compris;112
+2026-12-26;pdj;1;6A3;"Sup gourmande";1;2500;paye;113
+2026-12-26;pdj;2;6B;"Formule classique";1;5000;compris;114
+2026-12-26;pdj;3;6A2;"Formule classique";1;5000;compris;115
+2026-12-26;pdj;4;7A1;"Formule classique";1;5000;compris;116
+2026-12-26;pdj;5;2A;"Formule classique";1;5000;compris;117
+2026-12-26;pdj;6;2B;"Formule classique";1;5000;compris;118
+2026-12-26;pdj;6;2B;"Formule classique";3;5000;paye;119
+2026-12-26;pdj;7;6A1;"Formule classique";1;5000;compris;120
+2026-12-26;midi;1;"Client non précisé";"Oeuf en folie";1;4500;paye;121
+2026-12-26;midi;1;"Client non précisé";"Secret du canari";1;9000;paye;122
+2026-12-26;midi;1;"Client non précisé";Tonic;2;2000;paye;123
+2026-12-26;midi;1;"Client non précisé";"Verre de vin";1;5000;paye;124
+2026-12-26;soir;1;"Client non précisé";"Bouteille d'eau";1;3000;paye;125
+2026-12-26;soir;1;"Client non précisé";Castel;2;2500;paye;126
+2026-12-27;pdj;1;5A;"Formule classique";1;5000;compris;127
+2026-12-27;pdj;2;2B;"Formule classique";1;5000;compris;128
+2026-12-27;pdj;2;2B;"Formule classique";4;5000;paye;129
+2026-12-27;pdj;3;7A1;"Formule classique";1;5000;compris;130
+2026-12-27;pdj;4;4A;"Formule classique";1;5000;compris;131
+2026-12-27;pdj;4;4A;"Sup gourmande";1;2500;paye;132
+2026-12-27;pdj;4;4A;"Formule gourmande";1;7500;paye;133
+2026-12-27;pdj;5;2A;"Formule classique";1;5000;compris;134
+2026-12-27;pdj;6;6A2;"Formule classique";1;5000;compris;135
+2026-12-27;pdj;7;1B;"Formule classique";1;5000;compris;136
+2026-12-28;pdj;1;1B;"Formule classique";1;5000;compris;137
+2026-12-28;pdj;2;2B;"Formule classique";1;5000;compris;138
+2026-12-28;pdj;2;2B;"Formule gourmande";3;7500;paye;139
+2026-12-28;pdj;3;6B1;"Formule classique";1;5000;compris;140
+2026-12-28;pdj;3;6B1;"Sup gourmande";1;2500;paye;141
+2026-12-28;pdj;4;5B;"Formule classique";1;5000;compris;142
+2026-12-28;pdj;4;5B;"Sup gourmande";1;2500;paye;143
+2026-12-28;pdj;5;7A1;"Formule classique";1;5000;compris;144
+2026-12-28;pdj;6;5A;"Formule classique";1;5000;compris;145
+2026-12-28;pdj;7;4B;"Formule classique";1;5000;compris;146
+2026-12-28;pdj;8;2A;"Formule classique";1;5000;compris;147
+2026-12-28;pdj;9;3A;"Formule classique";1;5000;compris;148
+2026-12-28;pdj;9;3A;"Formule classique";1;5000;carte;149
+2026-12-28;pdj;9;3A;"Formule gourmande";1;7500;carte;150
+2026-12-28;soir;1;"Mme Rose";"Plat du jour";1;9000;paye;151
+2026-12-28;soir;2;7A1;"Burger du boucher";2;8500;paye;152
+2026-12-28;soir;2;7A1;"Jus de gingembre";2;3000;paye;153
+2026-12-28;soir;2;7A1;"Nage de fruits";1;5000;paye;154
+2026-12-28;soir;3;4B;"Ginger paradise";5;5000;paye;155
+2026-12-28;soir;3;4B;"Kirene premium";1;3000;paye;156
+2026-12-28;soir;3;4B;Coca;1;2000;paye;157

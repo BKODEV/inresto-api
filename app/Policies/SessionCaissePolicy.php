@@ -80,8 +80,22 @@ class SessionCaissePolicy
      */
     public function consulterTheorique(User $user, SessionCaisse $session): bool
     {
-        return $user->can('session_caisse.consulter_theorique')
-            && $user->appartientAuSite($session->siteId());
+        $peutLire = $user->can('session_caisse.consulter_theorique')
+            || $user->can('session_caisse.voir_theorique_fermeture')
+            || ($session->estSaisieDifferee() && $user->can('session_caisse.saisie_differee'));
+
+        return $peutLire && $user->appartientAuSite($session->siteId());
+    }
+
+    /**
+     * Voir le théorique en fermant, même sa propre session : corriger n'est
+     * pas compter. Toujours vrai pour un rattrapage, qui n'a pas de tiroir
+     * physique à protéger — seulement une feuille de caisse à reporter.
+     */
+    public function voirTheoriqueEnFermant(User $user, SessionCaisse $session): bool
+    {
+        return $session->estSaisieDifferee()
+            || $user->can('session_caisse.voir_theorique_fermeture');
     }
 
     /**
@@ -94,5 +108,30 @@ class SessionCaissePolicy
     public function forcer(User $user, SessionCaisse $session): bool
     {
         return $user->can('session_caisse.forcer_fermeture') && $user->appartientAuSite($session->siteId());
+    }
+
+    /**
+     * Ouvrir, alimenter et fermer une session à des dates passées (rattrapage).
+     * La caisse, quand elle est connue, borne au périmètre comme l'ouverture.
+     */
+    public function saisieDifferee(User $user, ?Caisse $caisse = null): bool
+    {
+        if (! $user->can('session_caisse.saisie_differee')) {
+            return false;
+        }
+
+        return $caisse === null || $user->appartientAuSite($caisse->siteId());
+    }
+
+    /** Fermer en reportant les notes servies non réglées sur la session suivante. */
+    public function reporterImpayes(User $user, SessionCaisse $session): bool
+    {
+        return $user->can('session_caisse.reporter_impayes') && $user->appartientAuSite($session->siteId());
+    }
+
+    /** Supprimer une session ouverte par erreur, vide de toute opération. */
+    public function delete(User $user, SessionCaisse $session): bool
+    {
+        return $user->can('session_caisse.supprimer') && $user->appartientAuSite($session->siteId());
     }
 }

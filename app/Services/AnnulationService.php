@@ -16,6 +16,7 @@ use App\Models\FicheTechnique;
 use App\Models\LigneCommandeClient;
 use App\Models\Stock;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -161,7 +162,9 @@ class AnnulationService
             $commande->save();
 
             $commande->loadMissing('table');
-            $this->tables->changerStatut($commande->table, StatutTable::Libre);
+            if (! $commande->estEnSaisieDifferee()) {
+                $this->tables->changerStatut($commande->table, StatutTable::Libre);
+            }
 
             return $commande->morphMany(Annulation::class, 'annulable')->create([
                 'user_id' => $userId,
@@ -175,7 +178,7 @@ class AnnulationService
      * (mêmes quantités qu'au déstockage), au PMP courant. Sans fiche figée :
      * journalise et ne recrédite rien. Une StockException est avalée + loggée.
      */
-    private function recrediter(CommandeClient $commande, LigneCommandeClient $ligne, Annulation $annulation, string $userId): void
+    public function recrediter(CommandeClient $commande, LigneCommandeClient $ligne, Model $annulation, string $userId): void
     {
         if ($ligne->fiche_technique_id === null) {
             Log::warning('REMISE_EN_STOCK_IMPOSSIBLE', [
@@ -225,7 +228,7 @@ class AnnulationService
      * Entrée de re-crédit au PMP courant (valorisation inchangée). Quantité nulle
      * ignorée ; StockException avalée + loggée (on ne bloque jamais).
      */
-    private function entrer(int $matiereId, int $siteId, float $quantite, string $userId, Annulation $reference): void
+    private function entrer(int $matiereId, int $siteId, float $quantite, string $userId, Model $reference): void
     {
         if ($quantite <= 0) {
             return;
@@ -249,7 +252,7 @@ class AnnulationService
         } catch (StockException $e) {
             Log::warning('REMISE_EN_STOCK_PARTIELLE', [
                 'matiere_premiere_id' => $matiereId,
-                'ligne_annulation_id' => $reference->id,
+                'reference_id' => $reference->getKey(),
                 'raison' => $e->getMessage(),
             ]);
         }

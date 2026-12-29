@@ -168,8 +168,10 @@
     </table>
 
     {{-- Repas imputé au séjour : la signature du client est la pièce que la
-         réception lui présentera avec sa facture d'hébergement. --}}
-    @if ($commande->appartement_nom)
+         réception lui présentera avec sa facture d'hébergement. Sur un reçu,
+         inutile si le client a payé au comptoir : l'appartement n'y est
+         alors qu'une indication. --}}
+    @if ($commande->appartement_nom && ($estAddition || $commande->paiements->contains(fn ($p) => $p->modePaiement?->exige_appartement)))
         <div class="sep"></div>
         <div>Signature client :</div>
         <div style="height: 14mm"></div>

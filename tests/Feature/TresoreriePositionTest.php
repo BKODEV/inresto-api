@@ -18,6 +18,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 
 use function Pest\Laravel\getJson;
+use function Pest\Laravel\postJson;
 
 uses(RefreshDatabase::class);
 
@@ -228,17 +229,56 @@ it('refuse la position au porteur de la session encore ouverte', function () {
 });
 
 /**
- * Le refus vaut pour l'ACTE, pas pour le rôle : un super-admin qui tient le
- * tiroir compte à l'aveugle comme les autres. Sans quoi la règle serait
- * déclarative — et contournable en se donnant un rôle.
+ * Décision du 17/12/2026 : le super-admin ferme pour corriger, pas pour
+ * compter. Il voit le théorique de sa propre session ; la fermeture en garde
+ * la trace (`fermeture_theorique_visible`), le rapport l'affiche.
  */
-it('refuse la position même au super-admin quand il tient le tiroir', function () {
+it('montre la position au super-admin même quand il tient le tiroir', function () {
     seedRbac();
     $session = caisseEnService();
     $admin = actingAsSuperAdmin();
     $session->update(['user_id' => $admin->id]);
 
-    getJson("/api/sessions-caisse/{$session->id}/position")->assertForbidden();
+    getJson("/api/sessions-caisse/{$session->id}/position")->assertOk();
+});
+
+it('montre la position au porteur qui a la permission de correction', function () {
+    $session = caisseEnService();
+
+    $porteur = actingAsLecteurDeTresorerie(
+        ['session_caisse.voir_theorique_fermeture'],
+        [$session->caisse->pointDeVente->site_id],
+    );
+    $session->update(['user_id' => $porteur->id]);
+
+    getJson("/api/sessions-caisse/{$session->id}/position")->assertOk();
+});
+
+it('montre la position d\'une saisie différée à qui peut la faire, même son porteur', function () {
+    $session = caisseEnService();
+    $session->forceFill(['saisie_differee' => true])->save();
+
+    $porteur = actingAsLecteurDeTresorerie(
+        ['session_caisse.saisie_differee'],
+        [$session->caisse->pointDeVente->site_id],
+    );
+    $session->update(['user_id' => $porteur->id]);
+
+    getJson("/api/sessions-caisse/{$session->id}/position")->assertOk();
+});
+
+it('trace une fermeture faite théorique visible, pas une fermeture à l\'aveugle', function () {
+    $session = caisseEnService();
+    $siteId = $session->caisse->pointDeVente->site_id;
+
+    actingAsLecteurDeTresorerie(['session_caisse.update', 'session_caisse.voir_theorique_fermeture'], [$siteId]);
+    postJson("/api/sessions-caisse/{$session->id}/fermer", ['rapprochements' => []])->assertOk();
+    expect($session->fresh()->fermeture_theorique_visible)->toBeTrue();
+
+    $autre = caisseEnService();
+    actingAsLecteurDeTresorerie(['session_caisse.update'], [$autre->caisse->pointDeVente->site_id]);
+    postJson("/api/sessions-caisse/{$autre->id}/fermer", ['rapprochements' => []])->assertOk();
+    expect($autre->fresh()->fermeture_theorique_visible)->toBeFalse();
 });
 
 /**

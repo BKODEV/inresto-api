@@ -46,6 +46,9 @@ class SessionCaisseResource extends JsonResource
                 fn (): string => number_format($this->montantHorsCaisse(), 2, '.', ''),
             ),
             'statut' => $this->statut->value,
+            // Rattrapage d'un intervalle passé, à côté de la session du jour.
+            'saisie_differee' => (bool) $this->saisie_differee,
+            'fermeture_theorique_visible' => (bool) $this->fermeture_theorique_visible,
             'ferme_par' => $this->whenLoaded(
                 'fermePar',
                 fn (): ?string => trim($this->fermePar->prenom.' '.$this->fermePar->nom),

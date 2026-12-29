@@ -57,6 +57,12 @@
     <div class="sep"></div>
 
     <div class="center titre">RAPPORT DE FERMETURE</div>
+    @if ($session->saisie_differee)
+        <div class="center muted">SAISIE DIFFÉRÉE — rattrapage du {{ optional($session->ouvert_le)->format('d/m/Y H:i') }}</div>
+    @endif
+    @if ($session->fermeture_theorique_visible)
+        <div class="center muted">Fermée théorique visible — correction, pas un comptage à l'aveugle</div>
+    @endif
     <div class="center muted">
         {{ $caisse?->libelle ?? 'Caisse' }} · Session #{{ $session->id }}
     </div>
@@ -166,6 +172,71 @@
                         <td colspan="2" class="muted">&nbsp;&nbsp;remis à {{ $versement->remis_a }}</td>
                     </tr>
                 @endif
+            @endforeach
+        </table>
+        <div class="sep"></div>
+    @endif
+
+    @php($impayesReportes = collect($rapport['impayes_reportes'] ?? []))
+    @if ($impayesReportes->isNotEmpty())
+        {{-- Notes servies non réglées, passées à la session suivante : le
+             client paiera plus tard. Hors recette de cette session. --}}
+        <div class="section">IMPAYÉS REPORTÉS</div>
+        <table>
+            @foreach ($impayesReportes as $impaye)
+                <tr>
+                    <td>
+                        Note #{{ $impaye->commande_client_id }}
+                        @if ($impaye->commande?->table_numero)
+                            · Table {{ $impaye->commande->table_numero }}
+                        @endif
+                        @if ($impaye->commande?->appartement_nom)
+                            · Appt {{ $impaye->commande->appartement_nom }}
+                        @endif
+                    </td>
+                    <td class="num">{{ Devise::formater((float) $impaye->montant, $devise) }}</td>
+                </tr>
+                <tr>
+                    <td colspan="2" class="muted">&nbsp;&nbsp;{{ $impaye->motif }} — {{ trim(($impaye->user?->prenom ?? '').' '.($impaye->user?->nom ?? '')) }}</td>
+                </tr>
+            @endforeach
+            <tr>
+                <td><strong>Total reporté</strong></td>
+                <td class="num"><strong>{{ Devise::formater((float) $impayesReportes->sum('montant'), $devise) }}</strong></td>
+            </tr>
+        </table>
+        <div class="sep"></div>
+    @endif
+
+    @php($impayesRepris = collect($rapport['impayes_repris'] ?? []))
+    @if ($impayesRepris->isNotEmpty())
+        <div class="section">IMPAYÉS REPRIS</div>
+        <table>
+            @foreach ($impayesRepris as $impaye)
+                <tr>
+                    <td>
+                        Note #{{ $impaye->commande_client_id }}
+                        <span class="muted">(reportée par la session #{{ $impaye->session_caisse_id }})</span>
+                    </td>
+                    <td class="num">{{ Devise::formater((float) $impaye->montant, $devise) }}</td>
+                </tr>
+            @endforeach
+        </table>
+        <div class="sep"></div>
+    @endif
+
+    @php($impayesRegles = collect($rapport['impayes_regles'] ?? []))
+    @if ($impayesRegles->isNotEmpty())
+        <div class="section">IMPAYÉS ANCIENS RÉGLÉS ICI</div>
+        <table>
+            @foreach ($impayesRegles as $paiement)
+                <tr>
+                    <td>
+                        Note #{{ $paiement->commande_client_id }}
+                        <span class="muted">(du {{ $paiement->commande?->date_heure?->format('d/m/Y') }}, {{ $paiement->modePaiement?->libelle }})</span>
+                    </td>
+                    <td class="num">{{ Devise::formater((float) $paiement->montant, $devise) }}</td>
+                </tr>
             @endforeach
         </table>
         <div class="sep"></div>

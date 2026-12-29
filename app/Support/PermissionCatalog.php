@@ -83,6 +83,9 @@ final class PermissionCatalog
                 ...self::crud('commande_client', 'les commandes client'),
                 'commande_client.encaisser' => 'Encaisser une commande client',
                 'commande_client.marquer_pret' => 'Annoncer un plat prêt au pass',
+                // Réécrit une vente passée, même dans une caisse fermée : motif
+                // obligatoire et trace avant/après. Dans aucun rôle par défaut.
+                'commande_client.corriger' => 'Corriger ou annuler une vente passée, même sur une caisse fermée',
                 ...self::crud('poste_cuisine', 'les postes de production'),
                 // Le service de la brigade, distinct de celui du comptoir : la
                 // cuisine ouvre à la mise en place et ferme après le nettoyage.
@@ -90,6 +93,19 @@ final class PermissionCatalog
                 'session_cuisine.ouvrir' => 'Ouvrir un service de cuisine',
                 'session_cuisine.fermer' => 'Fermer un service de cuisine',
                 'session_caisse.forcer_fermeture' => 'Fermer une caisse sans que tout soit compté',
+                // Soupape pour le résident qui paiera plus tard : la note passe
+                // sur la session suivante au lieu de bloquer la fermeture. Dans
+                // aucun rôle par défaut, la règle reste d'encaisser avant de fermer.
+                'session_caisse.reporter_impayes' => 'Reporter les notes non réglées sur la session suivante',
+                // Rattrapage de journées non saisies. Dans aucun rôle par défaut.
+                'session_caisse.saisie_differee' => 'Ouvrir et fermer une session de caisse à des dates passées',
+                // Réparer une ouverture par erreur. Seulement une session
+                // ouverte où rien ne s'est passé : dans aucun rôle par défaut.
+                'session_caisse.supprimer' => 'Supprimer une session de caisse ouverte par erreur',
+                // Corrections : fermer en voyant le théorique, y compris sa
+                // propre session. Dans aucun rôle par défaut, la fermeture
+                // en garde la trace.
+                'session_caisse.voir_theorique_fermeture' => 'Voir le théorique en fermant une session (corrections)',
                 'versement.view' => 'Consulter les versements de caisse',
                 'versement.create' => 'Sortir de l\'argent du tiroir (coffre, banque, direction)',
                 'paiement.view' => 'Consulter les paiements',

@@ -52,6 +52,16 @@ class ConvertirVentesDifferees extends Command
 
     public const REGLEMENT_COMPRIS = 'compris';
 
+    /** Consommé, pas encore réglé : la note reste due, à son jour. */
+    public const REGLEMENT_IMPAYE = 'impaye';
+
+    public const REGLEMENT_VIREMENT = 'virement';
+
+    public const REGLEMENT_CARTE = 'carte';
+
+    /** Suivi d'une date : réglé en espèces un autre jour, ex. « paye_le:2026-12-26 ». */
+    public const REGLEMENT_PAYE_LE = 'paye_le:';
+
     public const SERVICES = ['pdj', 'midi', 'soir'];
 
     public const CLIENT_NON_PRECISE = 'Client non précisé';

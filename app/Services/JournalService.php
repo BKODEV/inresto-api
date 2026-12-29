@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\Annulation;
 use App\Models\CommandeClient;
+use App\Models\CorrectionVente;
 use App\Models\Impression;
 use App\Models\Paiement;
 use App\Models\Remise;
@@ -69,6 +70,9 @@ class JournalService
         }
         if ($retenu('versement')) {
             $evenements = $evenements->concat($this->versements($debut, $fin, $sites, $pointDeVenteId));
+        }
+        if ($retenu('correction')) {
+            $evenements = $evenements->concat($this->corrections($debut, $fin, $sites, $pointDeVenteId));
         }
         if ($retenu('impression')) {
             $evenements = $evenements->concat($this->impressions($debut, $fin, $sites, $pointDeVenteId));
@@ -186,6 +190,35 @@ class JournalService
                 'montant' => (float) $p->montant,
                 'motif' => null,
                 'detail' => $p->modePaiement?->libelle,
+            ]);
+    }
+
+    /**
+     * Ventes réécrites après coup, avec le total avant et après.
+     *
+     * @param  int[]|null  $sites
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function corrections(Carbon $debut, Carbon $fin, ?array $sites, ?int $pointDeVenteId): Collection
+    {
+        return CorrectionVente::query()
+            ->with('user')
+            ->whereBetween('created_at', [$debut, $fin])
+            ->whereHas('commande', function (Builder $commande) use ($sites, $pointDeVenteId): void {
+                $this->bornerAuPerimetre($commande, $sites, $pointDeVenteId);
+            })
+            ->orderByDesc('created_at')
+            ->limit(self::LIMITE_SOURCE)
+            ->get()
+            ->map(fn (CorrectionVente $c): array => [
+                'type' => 'correction',
+                'date_heure' => $c->created_at,
+                'auteur' => self::auteur($c->user),
+                'libelle' => $c->type === CorrectionVente::ANNULATION ? 'Vente passée annulée' : 'Vente passée corrigée',
+                'reference' => 'Commande #'.$c->commande_client_id,
+                'montant' => (float) ($c->apres['montant_total'] ?? 0),
+                'motif' => $c->motif,
+                'detail' => 'Avant : '.number_format((float) ($c->avant['montant_total'] ?? 0), 0, ',', ' '),
             ]);
     }
 

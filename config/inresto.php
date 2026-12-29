@@ -30,6 +30,12 @@ return [
     | Gestion du stock
     |--------------------------------------------------------------------------
     */
+    // Rattrapage des journées non saisies : jusqu'où une session de caisse
+    // peut être ouverte dans le passé.
+    'saisie_differee' => [
+        'jours_max' => (int) env('INRESTO_SAISIE_DIFFEREE_JOURS', 31),
+    ],
+
     'stock' => [
         /*
          * Autorise le stock courant à devenir négatif lors d'une sortie.

@@ -120,6 +120,23 @@ class CommandeClient extends Model
         return $lignes === 0 && $paiements === 0;
     }
 
+    public function corrections(): HasMany
+    {
+        return $this->hasMany(CorrectionVente::class);
+    }
+
+    /** Impayé resté à son jour : servie, non soldée, dans une session fermée. */
+    public function estImpayeDeSessionFermee(): bool
+    {
+        return $this->estServie() && $this->sessionCaisse !== null && ! $this->sessionCaisse->estOuverte();
+    }
+
+    /** La note appartient-elle à une session de rattrapage ? */
+    public function estEnSaisieDifferee(): bool
+    {
+        return (bool) $this->sessionCaisse?->saisie_differee;
+    }
+
     public function estOuverte(): bool
     {
         return $this->statut === StatutCommandeClient::Ouverte;

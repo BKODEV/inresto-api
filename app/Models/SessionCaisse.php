@@ -42,6 +42,8 @@ class SessionCaisse extends Model
     protected $attributes = [
         'fonds_initial' => 0,
         'statut' => StatutSessionCaisse::Ouverte->value,
+        'saisie_differee' => false,
+        'fermeture_theorique_visible' => false,
     ];
 
     protected $casts = [
@@ -53,7 +55,24 @@ class SessionCaisse extends Model
         'montant_reel' => 'decimal:2',
         'ecart' => 'decimal:2',
         'statut' => StatutSessionCaisse::class,
+        'saisie_differee' => 'boolean',
+        'fermeture_theorique_visible' => 'boolean',
     ];
+
+    /**
+     * Rattrapage a posteriori d'un intervalle passé : tout ce qui s'y saisit
+     * est daté à son ouverture, hors plan de salle, KDS et bons de cuisine.
+     */
+    public function estSaisieDifferee(): bool
+    {
+        return (bool) $this->saisie_differee;
+    }
+
+    /** Impayés reportés par la fermeture de cette session. */
+    public function impayesReportes(): HasMany
+    {
+        return $this->hasMany(ImpayeReporte::class, 'session_caisse_id');
+    }
 
     public function caisse(): BelongsTo
     {
@@ -197,18 +216,21 @@ class SessionCaisse extends Model
      * Les versements faits en service s'en retranchent, au même endroit et pour
      * la même raison : cet argent est sorti du tiroir, on ne le comptera pas.
      *
+     * @param  int[]  $modesEnPlus  Modes à garder même désactivés depuis (rapprochements déjà figés).
      * @return array<int, array{mode: ModeDePaiement, theorique: float}>
      */
-    public function theoriqueParMode(): array
+    public function theoriqueParMode(array $modesEnPlus = []): array
     {
         $modes = ModeDePaiement::query()
-            ->where('statut', Statut::Actif->value)
+            ->where(fn ($query) => $query
+                ->where('statut', Statut::Actif->value)
+                ->orWhereIn('id', $modesEnPlus))
             ->orderBy('ordre')
             ->orderBy('id')
             ->get();
 
         $encaisse = Paiement::query()
-            ->whereHas('commande', fn ($query) => $query->where('session_caisse_id', $this->id))
+            ->recusPar($this->id)
             ->groupBy('mode_de_paiement_id')
             ->selectRaw('mode_de_paiement_id, SUM(montant + pourboire) as total')
             ->pluck('total', 'mode_de_paiement_id');
@@ -284,7 +306,7 @@ class SessionCaisse extends Model
         return Paiement::query()
             ->join('commandes_client as cc', 'cc.id', '=', 'paiements.commande_client_id')
             ->join('users as u', 'u.id', '=', 'cc.user_id')
-            ->where('cc.session_caisse_id', $this->id)
+            ->recusPar($this->id)
             ->where('paiements.pourboire', '>', 0)
             ->groupBy('u.id', 'u.prenom', 'u.nom')
             ->orderByDesc('montant')
@@ -302,7 +324,7 @@ class SessionCaisse extends Model
     public function totalPourboires(): float
     {
         return round((float) Paiement::query()
-            ->whereHas('commande', fn ($query) => $query->where('session_caisse_id', $this->id))
+            ->recusPar($this->id)
             ->sum('pourboire'), 2);
     }
 
@@ -316,7 +338,7 @@ class SessionCaisse extends Model
     private function sommePaiements(bool $enCaisse): float
     {
         return round((float) Paiement::query()
-            ->whereHas('commande', fn ($query) => $query->where('session_caisse_id', $this->id))
+            ->recusPar($this->id)
             ->whereHas('modePaiement', fn ($query) => $query->where('compte_en_caisse', $enCaisse))
             ->sum(DB::raw('montant + pourboire')), 2);
     }

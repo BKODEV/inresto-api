@@ -101,7 +101,8 @@ class VentesReportService
     {
         $base = fn (): Builder => DB::table('paiements as pay')
             ->join('commandes_client as cc', 'cc.id', '=', 'pay.commande_client_id')
-            ->join('sessions_caisse as sc', 'sc.id', '=', 'cc.session_caisse_id')
+            // La session qui a REÇU l'argent : un impayé réglé plus tard compte au jour du règlement.
+            ->join('sessions_caisse as sc', fn ($join) => $join->whereRaw('sc.id = COALESCE(pay.session_caisse_id, cc.session_caisse_id)'))
             ->join('tables_salle as t', 't.id', '=', 'cc.table_id')
             ->join('points_de_vente as pdv', 'pdv.id', '=', 't.point_de_vente_id')
             ->where('cc.statut', 'encaissee')
