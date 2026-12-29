@@ -21,6 +21,7 @@ use App\Models\CommandeClient;
 use App\Models\LigneCommandeClient;
 use App\Models\PointDeVente;
 use App\Models\PosteCuisine;
+use App\Models\SessionCaisse;
 use App\Services\CommandeClientService;
 use App\Support\SitePerimetre;
 use Illuminate\Database\Eloquent\Builder;
@@ -52,7 +53,7 @@ class CommandeClientController extends Controller
      * lignes et produits compris — toutes les vingt secondes, pour n'en garder
      * que les quelques commandes vivantes.
      *
-     * Filtres : `point_de_vente_id`, `table_id`, `session_caisse_id`, `mode_de_paiement_id`,
+     * Filtres : `point_de_vente_id`, `table_id`, `session_caisse_id`, `ventes_session_id`, `mode_de_paiement_id`,
      * `statut[]`, et une plage `date_debut`/`date_fin`.
      *
      * Le périmètre de site s'applique via la table, seul chemin entre une
@@ -62,6 +63,9 @@ class CommandeClientController extends Controller
     {
         $filtres = $request->validated();
         $sites = SitePerimetre::resoudre($request->user(), null);
+        $service = isset($filtres['ventes_session_id'])
+            ? SessionCaisse::query()->findOrFail($filtres['ventes_session_id'])
+            : null;
 
         $commandes = CommandeClient::query()
             ->with(self::RELATIONS)
@@ -94,6 +98,10 @@ class CommandeClientController extends Controller
                 fn (Builder $query) => $query->where('session_caisse_id', $filtres['session_caisse_id'])
             )
             ->when(
+                $service !== null,
+                fn (Builder $query) => $query->duService($service->id)->with('impayesReportes')
+            )
+            ->when(
                 isset($filtres['mode_de_paiement_id']),
                 fn (Builder $query) => $query->whereHas(
                     'paiements',
@@ -114,6 +122,12 @@ class CommandeClientController extends Controller
             )
             ->orderByDesc('id')
             ->paginate($filtres['per_page'] ?? 50);
+
+        if ($service !== null) {
+            foreach ($commandes->items() as $commande) {
+                $commande->setAttribute('situation_session', $commande->situationDans($service));
+            }
+        }
 
         return ApiResponse::success([
             'commandes' => CommandeClientResource::collection($commandes->items()),

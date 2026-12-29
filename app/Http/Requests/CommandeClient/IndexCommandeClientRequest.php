@@ -36,6 +36,9 @@ class IndexCommandeClientRequest extends FormRequest
             'point_de_vente_id' => ['sometimes', 'integer', 'exists:points_de_vente,id'],
             'table_id' => ['sometimes', 'integer', 'exists:tables_salle,id'],
             'session_caisse_id' => ['sometimes', 'integer', 'exists:sessions_caisse,id'],
+            // Tout ce qui s'est vendu ou réglé pendant cette session, notes
+            // reportées depuis comprises : voir CommandeClient::scopeDuService().
+            'ventes_session_id' => ['sometimes', 'integer', 'exists:sessions_caisse,id'],
             // Notes réglées (au moins en partie) par ce mode : le point des
             // repas imputés à l'hébergement, à rapprocher avec la réception.
             'mode_de_paiement_id' => [

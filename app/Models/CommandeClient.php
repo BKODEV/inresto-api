@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\Statut;
 use App\Enums\StatutCommandeClient;
 use Database\Factories\CommandeClientFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -118,6 +119,50 @@ class CommandeClient extends Model
         $paiements = $this->paiements_count ?? $this->paiements()->count();
 
         return $lignes === 0 && $paiements === 0;
+    }
+
+    /** Reports de la note d'une session fermée à la suivante. */
+    public function impayesReportes(): HasMany
+    {
+        return $this->hasMany(ImpayeReporte::class);
+    }
+
+    /**
+     * Notes vendues ou réglées pendant une session, annulées exclues : les
+     * siennes, celles qu'elle a reportées à la suivante, et celles dont elle a
+     * reçu un paiement.
+     *
+     * @param  Builder<self>  $query
+     */
+    public function scopeDuService(Builder $query, int $sessionId): void
+    {
+        $query
+            ->where('statut', '!=', StatutCommandeClient::Annulee->value)
+            ->where(fn (Builder $q) => $q
+                ->where(fn (Builder $siennes) => $siennes
+                    ->where('session_caisse_id', $sessionId)
+                    ->whereIn('statut', [StatutCommandeClient::Servie->value, StatutCommandeClient::Encaissee->value]))
+                ->orWhereHas('impayesReportes', fn (Builder $report) => $report->where('session_caisse_id', $sessionId))
+                ->orWhereHas('paiements', fn (Builder $paiement) => $paiement->recusPar($sessionId)));
+    }
+
+    /**
+     * Place de la note dans une session : `vendue` pendant elle, `reportee` à
+     * la suivante, `reprise` d'une session antérieure, ou `ailleurs` (payée
+     * d'avance ici, servie dans une autre). Seules les deux premières sont des
+     * ventes de cette session.
+     */
+    public function situationDans(SessionCaisse $session): string
+    {
+        $ailleurs = $this->session_caisse_id !== $session->id;
+
+        return match (true) {
+            $this->impayesReportes->contains('session_reprise_id', $session->id),
+            $ailleurs && $this->sessionCaisse?->ouvert_le < $session->ouvert_le => 'reprise',
+            $this->impayesReportes->contains('session_caisse_id', $session->id) => 'reportee',
+            $ailleurs => 'ailleurs',
+            default => 'vendue',
+        };
     }
 
     public function corrections(): HasMany

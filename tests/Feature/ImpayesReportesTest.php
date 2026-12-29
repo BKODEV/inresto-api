@@ -10,6 +10,7 @@ use App\Services\PdfService;
 use App\Services\RapportFermetureService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
+use function Pest\Laravel\getJson;
 use function Pest\Laravel\postJson;
 
 /*
@@ -198,4 +199,42 @@ it('n\'admet aucun report depuis une saisie différée (409)', function () {
         'reporter_impayes' => true,
         'motif_report' => 'Résident',
     ])->assertStatus(409);
+});
+
+it('garde une note reportée dans les ventes de sa session, avec l\'acompte reçu ici', function () {
+    $ctx = salleContext();
+    $user = actingAsServeur($ctx->site, [...PERMISSIONS_FERMETURE, 'session_caisse.reporter_impayes', 'commande_client.view', 'paiement.view']);
+    $note = commandeServieAvecLigne($ctx, $user, 30, 1);
+    $especes = ModeDePaiement::factory()->create();
+    $payer = fn (int $montant) => postJson("/api/commandes-client/{$note->id}/paiements", [
+        'mode_de_paiement_id' => $especes->id, 'montant' => $montant, 'montant_recu' => $montant,
+    ])->assertCreated();
+    $premiere = $ctx->session->id;
+    $ventes = fn (int $session): array => collect(getJson("/api/commandes-client?ventes_session_id={$session}&avec_paiements=1")->assertOk()->json('data.commandes'))
+        ->mapWithKeys(fn (array $c): array => [$c['id'] => [$c['situation_session'], (float) $c['reste_a_payer'], $c['paiements'][0]['session_caisse_id']]])
+        ->all();
+
+    $payer(10);
+    expect($ventes($premiere))->toBe([$note->id => ['vendue', 20.0, null]]);
+
+    postJson("/api/sessions-caisse/{$premiere}/fermer", fermetureAZero(['reporter_impayes' => true, 'motif_report' => 'Paiera demain']))->assertOk();
+    expect($ventes($premiere))->toBe([$note->id => ['reportee', 20.0, $premiere]]);
+
+    $this->travel(1)->hours();
+    $suivante = postJson('/api/sessions-caisse', ['caisse_id' => $ctx->caisse->id])->assertCreated()->json('data.id');
+    $payer(20);
+    postJson("/api/commandes-client/{$note->id}/encaisser")->assertOk();
+
+    expect($ventes($premiere)[$note->id])->toBe(['reportee', 0.0, $premiere])
+        ->and($ventes($suivante)[$note->id])->toBe(['reprise', 0.0, $premiere]);
+});
+
+it('écarte des ventes de la session les notes annulées ou encore en cuisine sans paiement', function () {
+    $ctx = salleContext();
+    $user = actingAsServeur($ctx->site, ['commande_client.view']);
+    commandeServieAvecLigne($ctx, $user, 30, 1)->forceFill(['statut' => 'annulee'])->save();
+    commandeServieAvecLigne($ctx, $user, 30, 1)->forceFill(['statut' => 'envoyee_en_cuisine'])->save();
+    $vendue = commandeServieAvecLigne($ctx, $user, 30, 1);
+
+    expect(getJson("/api/commandes-client?ventes_session_id={$ctx->session->id}")->assertOk()->json('data.commandes.*.id'))->toBe([$vendue->id]);
 });

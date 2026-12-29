@@ -56,6 +56,8 @@ class CommandeClientResource extends JsonResource
             'peut_etre_liberee' => $this->peutEtreLiberee(),
             // Impayé resté dans une session fermée : se règle à part, dans la caisse du jour.
             'impaye_session_fermee' => $this->whenLoaded('sessionCaisse', fn (): bool => $this->estImpayeDeSessionFermee()),
+            // Place de la note dans la session demandée (filtre `ventes_session_id`).
+            'situation_session' => $this->whenHas('situation_session'),
             'notes' => $this->notes,
             'reference_facture_normalisee' => $this->reference_facture_normalisee,
             'table' => new TableSalleResource($this->whenLoaded('table')),
